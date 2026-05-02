@@ -4,7 +4,9 @@
 第 1 轮已完成并验收通过。
 第 2 轮已完成并验收通过。
 第 3 轮已完成并验收通过。
-第 4 轮尚未开始。
+第 4 轮已完成并验收通过。
+第 5 轮已完成并验收通过。
+第 6 轮尚未开始。
 
 ## Phase 1 Completed
 - 创建完整项目骨架。
@@ -96,93 +98,79 @@
 - CLI、API、Worker 后续必须共用同一个 pipeline。
 - 不要擅自修改 requirements.txt；如确需新增依赖，必须先说明原因并等待确认。
 
-## Next Phase
-第 4 轮：LLM mock + 学术语言审校。
-
-## Phase 4 Allowed Scope
-只允许实现以下文件或测试：
-
-- backend/app/services/llm/base.py
-- backend/app/services/llm/mock_client.py
-- backend/app/services/llm/factory.py
-- backend/app/services/prompt_builder.py
-- backend/app/services/language_review_engine.py
-- backend/app/services/result_validator.py
-- backend/app/utils/review_language.py
-- backend/tests/test_mock_language_review.py
-
-## Phase 4 Goals
-
-第 4 轮目标：LLM mock + 学术语言审校。
-
-本轮只实现 mock 语言审校链路，不接真实 LLM API 作为必要条件。
-
-需要实现：
-
-- LLM 抽象基类；
-- mock_client；
-- LLM factory；
-- prompt_builder；
-- language_review_engine；
-- result_validator；
-- review_language.py CLI；
-- test_mock_language_review.py。
-
-处理规则：
-
-- 只处理 paragraph_type=body 且 should_process=true 的段落；
-- formula、reference、code、empty、heading、figure_caption、table_caption、unknown 均跳过；
-- 不接数据库；
-- 不接 API；
-- 不接 pipeline；
-- 不生成 Word / Excel / HTML 输出文件；
-- 不改变 schemas；
-- 不改变 enums；
-- 不改变 CLAUDE.md。
-
-## Phase 4 Forbidden
-第 4 轮禁止做以下内容：
-
-- 不接真实 LLM API 作为必要条件。
-- 不处理 formula、reference、code 段落。
-- 不接数据库。
-- 不接 API route。
-- 不实现 pipeline。
-- 不实现 Celery。
-- 不实现前端页面。
-- 不生成 Word / Excel / HTML 输出文件。
-- 不改变 schemas。
-- 不改变 enums。
-- 不改变数据契约。
-- 不修改 CLAUDE.md。
-- 不做当前阶段范围之外的功能。
+## Phase 4 Completed
+- 实现 LLMClient 抽象基类：backend/app/services/llm/base.py。
+- 实现 MockLLMClient：backend/app/services/llm/mock_client.py。
+- 实现 LLM factory：backend/app/services/llm/factory.py。
+- 实现 prompt_builder：backend/app/services/prompt_builder.py。
+- 实现 language_review_engine：backend/app/services/language_review_engine.py。
+- 实现 result_validator：backend/app/services/result_validator.py。
+- 实现 review_language.py CLI：backend/app/utils/review_language.py。
+- 实现 test_mock_language_review.py，31 个测试全部通过。
+- 只处理 paragraph_type=body 且 should_process=true 的段落。
+- formula、reference、code、empty、heading、figure_caption、table_caption、unknown 均跳过。
+- 未修改 schemas、enums、CLAUDE.md、requirements.txt。
+- 未接真实 LLM、数据库、API、pipeline、Celery、前端、输出文件。
 
 ## Phase 4 Validation
+- py_compile 通过：第 4 轮 7 个源文件无语法错误。
+- pytest tests/ -v：82 passed（第 1 轮 1 + 第 2 轮 31 + 第 3 轮 19 + 第 4 轮 31）。
+- git diff 范围只包含第 4 轮允许文件。
+- import 路径统一使用 from app.xxx import ...
+- 没有 from backend.app 或 import backend.app。
+- 未改变任何数据契约。
 
-第 4 轮完成后至少运行：
+## Phase 5 Completed
+- 实现 run_review_pipeline：backend/app/services/pipeline.py。
+- 实现 review_docx_generator：backend/app/services/output/review_docx_generator.py。
+- 实现 review_table_generator：backend/app/services/output/review_table_generator.py。
+- 实现 html_report_generator：backend/app/services/output/html_report_generator.py。
+- 实现 generate_review.py CLI：backend/app/utils/generate_review.py。
+- 实现 test_pipeline.py，16 个测试全部通过。
+- 实现 test_output_generators.py，16 个测试全部通过。
+- pipeline 复用已有能力：parse_docx → classify_paragraphs → decide_should_process → run_format_checks → run_language_review → generate outputs。
+- 根据 review_mode 分发：format_only 只跑格式检查，language_only 只跑语言审校，combined 两者都跑，strict_reviewer 抛出 NotImplementedError。
+- review_docx 使用 appendix 模式：复制原始 docx，在末尾追加"AI 审校建议附录"。
+- review_table 使用 openpyxl，15 列表头，每段一行。
+- html_report 使用纯字符串拼接，UTF-8 编码，包含统计卡片和前 20 个高风险段落。
+- 输出文件保存到 storage/outputs/{task_id}/。
+- 原始 docx 永不修改（测试中通过 MD5 hash 验证）。
+- 未修改 schemas、enums、CLAUDE.md、requirements.txt。
+- 未接数据库、API route、Celery、前端、真实 LLM。
+- 没有 from backend.app 或 import backend.app。
 
-cd backend
-python -m py_compile app/services/llm/base.py app/services/llm/mock_client.py app/services/llm/factory.py app/services/prompt_builder.py app/services/language_review_engine.py app/services/result_validator.py app/utils/review_language.py
+## Phase 5 Validation
+- py_compile 通过：pipeline.py、review_docx_generator.py、review_table_generator.py、html_report_generator.py、generate_review.py 无语法错误。
+- pytest tests/ -v：114 passed（第 1 轮 1 + 第 2 轮 31 + 第 3 轮 19 + 第 4 轮 31 + 第 5 轮 32）。
+- git diff 范围只包含第 5 轮允许文件。
+- import 路径统一使用 from app.xxx import ...
+- 未改变任何数据契约。
 
-cd backend
-pytest tests/ -v
+## Next Phase
+第 6 轮：API + 数据库 + Celery。
 
-如需要手动检查语言审校 CLI：
+## Phase 6 Goals
+第 6 轮目标：
 
-cd backend
-python -m app.utils.review_language ../path/to/file.docx
+- 文件上传接口（POST /api/files/upload）；
+- 创建审校任务接口（POST /api/tasks）；
+- 查询任务状态接口（GET /api/tasks/{task_id}）；
+- 查询下载文件接口（GET /api/tasks/{task_id}/downloads）；
+- 下载结果文件接口（GET /api/files/download/{file_id}）；
+- Celery worker 调用 run_review_pipeline；
+- 将 document、task、paragraph、format_issue、review_result、output_file 写入数据库。
 
-验收时必须确认：
+## Phase 6 Forbidden
+第 6 轮禁止做以下内容：
 
-- 未修改 backend/app/schemas/*；
-- 未修改 backend/app/core/enums.py；
-- 未修改 CLAUDE.md；
-- 未修改 requirements.txt；
-- 没有 from backend.app 或 import backend.app；
-- review_language.py 可以从 backend 目录运行；
-- formula/reference/code/empty/heading/caption/unknown 均不会送入语言审校；
-- mock LLM 命中关键词时返回模拟问题；
-- mock LLM 未命中问题时返回 need_revision=false。
+- 不实现前端页面；
+- 不修改 schemas；
+- 不修改 enums；
+- 不修改 CLAUDE.md；
+- 不改变 pipeline contract；
+- 不接真实 LLM 作为必要条件；
+- 不改变 appendix 输出策略；
+- 不做当前阶段范围之外的功能。
 
 ## Next Session Instructions
 新会话开始时，必须先阅读：
@@ -191,9 +179,10 @@ python -m app.utils.review_language ../path/to/file.docx
 
 然后先复述：
 1. 当前阶段；
-2. 第 1-3 轮完成状态；
-3. 第 4 轮允许修改的文件；
-4. 第 4 轮禁止事项；
-5. 是否需要改变任何 schema 或 enum。
+2. 第 1-5 轮完成状态；
+3. 第 6 轮目标；
+4. 第 6 轮允许修改的文件；
+5. 第 6 轮禁止事项；
+6. 是否需要改变任何 schema 或 enum。
 
 在用户确认前，不要写代码。

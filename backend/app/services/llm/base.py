@@ -1,2 +1,9 @@
-﻿# TODO: 第 4 轮实现 LLM 抽象基类
+from abc import ABC, abstractmethod
 
+from app.schemas.review import LanguageReviewInput, LanguageReviewResult
+
+
+class LLMClient(ABC):
+    @abstractmethod
+    def review_language(self, input_data: LanguageReviewInput) -> LanguageReviewResult:
+        ...

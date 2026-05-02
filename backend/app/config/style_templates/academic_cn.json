@@ -1,0 +1,11 @@
+{
+  "template_name": "通用中文毕业论文模板",
+  "body_font_cn": "宋体",
+  "body_font_en": "Times New Roman",
+  "body_font_size_pt": 12,
+  "line_spacing": 1.5,
+  "first_line_indent_chars": 2,
+  "heading_style_keywords": ["Heading", "标题"],
+  "figure_caption_patterns": ["^图\\s*\\d+", "^Figure\\s*\\d+", "^Fig\\."],
+  "table_caption_patterns": ["^表\\s*\\d+", "^Table\\s*\\d+"]
+}

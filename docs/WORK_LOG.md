@@ -3,7 +3,8 @@
 ## Current Phase
 第 1 轮已完成并验收通过。
 第 2 轮已完成并验收通过。
-第 3 轮尚未开始。
+第 3 轮已完成并验收通过。
+第 4 轮尚未开始。
 
 ## Phase 1 Completed
 - 创建完整项目骨架。
@@ -71,9 +72,6 @@
 - 测试覆盖：empty、formula（4 种 XML 变体）、heading（含中文标题样式）、figure_caption、table_caption、reference（含章节上下文）、code、body、should_process 全部类型。
 - import 路径统一使用 from app.xxx import ...
 - 未改变任何数据契约。
-
-## Next Phase
-第 3 轮：格式检查。
 
 ## Phase 2 Allowed Scope
 只允许实现以下文件或测试：
@@ -152,6 +150,120 @@ pytest tests/ -v
 cd backend
 python -m app.utils.inspect_docx ../path/to/file.docx
 
+## Next Phase
+第 4 轮：LLM mock + 学术语言审校。
+
+## Phase 3 Completed
+- 实现 format_rule_engine.py：run_format_checks(paragraphs, template_path) -> list[FormatIssue]。
+- 加载 academic_cn.json 模板，按段落类型分发检查。
+- body 段落检查：字号、中英文字体、首行缩进、行距。
+- heading 段落检查：style_name 是否包含 Heading 或标题关键词。
+- figure_caption 段落检查：文本是否匹配图题 pattern。
+- table_caption 段落检查：文本是否匹配表题 pattern。
+- reference 段落检查：编号连续性（[1][2][3] 跳号检测）。
+- formula 段落：跳过，不检查。
+- 样式继承导致字段为空时不误报。
+- severity 使用 RiskLevel.LOW 或 MEDIUM，不使用 HIGH/CRITICAL。
+- 实现 check_format.py CLI 工具。
+- 实现 test_format_rule_engine.py，19 个测试全部通过。
+- 未修改 schemas、enums、CLAUDE.md、requirements.txt。
+- academic_cn.json 未修改（第 1 轮已创建且内容符合要求）。
+- 未接数据库、API、LLM。
+
+## Phase 3 Validation
+- py_compile 通过：format_rule_engine.py、check_format.py 无语法错误。
+- pytest tests/ -v：51 passed（第 1 轮 1 + 第 2 轮 31 + 第 3 轮 19）。
+- git diff --name-only 只含 format_rule_engine.py、check_format.py、test_format_rule_engine.py。
+- import 路径统一使用 from app.xxx import ...
+- 未改变任何数据契约。
+
+## Phase 4 Allowed Scope
+只允许实现以下文件或测试：
+
+- backend/app/services/llm/base.py
+- backend/app/services/llm/mock_client.py
+- backend/app/services/llm/factory.py
+- backend/app/services/prompt_builder.py
+- backend/app/services/language_review_engine.py
+- backend/app/services/result_validator.py
+- backend/app/utils/review_language.py
+- backend/tests/test_mock_language_review.py
+
+## Phase 4 Goals
+
+第 4 轮目标：LLM mock + 学术语言审校。
+
+本轮只实现 mock 语言审校链路，不接真实 LLM API 作为必要条件。
+
+需要实现：
+
+- LLM 抽象基类；
+- mock_client；
+- LLM factory；
+- prompt_builder；
+- language_review_engine；
+- result_validator；
+- review_language.py CLI；
+- test_mock_language_review.py。
+
+处理规则：
+
+- 只处理 paragraph_type=body 且 should_process=true 的段落；
+- formula、reference、code、empty、heading、figure_caption、table_caption、unknown 均跳过；
+- 不接数据库；
+- 不接 API；
+- 不接 pipeline；
+- 不生成 Word / Excel / HTML 输出文件；
+- 不改变 schemas；
+- 不改变 enums；
+- 不改变 CLAUDE.md。
+
+## Phase 4 Forbidden
+第 4 轮禁止做以下内容：
+
+- 不接真实 LLM API 作为必要条件。
+- 不处理 formula、reference、code 段落。
+- 不接数据库。
+- 不接 API route。
+- 不实现 pipeline。
+- 不实现 Celery。
+- 不实现前端页面。
+- 不生成 Word / Excel / HTML 输出文件。
+- 不改变 schemas。
+- 不改变 enums。
+- 不改变数据契约。
+- 不修改 CLAUDE.md。
+- 不做当前阶段范围之外的功能。
+
+## Phase 4 Validation
+
+第 4 轮完成后至少运行：
+
+cd backend
+python -m py_compile app/services/llm/base.py app/services/llm/mock_client.py app/services/llm/factory.py app/services/prompt_builder.py app/services/language_review_engine.py app/services/result_validator.py app/utils/review_language.py
+
+cd backend
+pytest tests/ -v
+
+如需要手动检查语言审校 CLI：
+
+cd backend
+python -m app.utils.review_language ../path/to/file.docx
+
+验收时必须确认：
+
+- 未修改 backend/app/schemas/*；
+- 未修改 backend/app/core/enums.py；
+- 未修改 CLAUDE.md；
+- 未修改 requirements.txt；
+- 没有 from backend.app 或 import backend.app；
+- review_language.py 可以从 backend 目录运行；
+- formula/reference/code/empty/heading/caption/unknown 均不会送入语言审校；
+- mock LLM 命中关键词时返回模拟问题；
+- mock LLM 未命中问题时返回 need_revision=false。
+
+
+
 ## Next Session Instructions
 新会话开始时，必须先阅读：
 - CLAUDE.md
@@ -159,9 +271,9 @@ python -m app.utils.inspect_docx ../path/to/file.docx
 
 然后先复述：
 1. 当前阶段；
-2. 第 1 轮完成状态；
-3. 第 2 轮允许修改的文件；
-4. 第 2 轮禁止事项；
+2. 第 1-3 轮完成状态；
+3. 第 4 轮允许修改的文件；
+4. 第 4 轮禁止事项；
 5. 是否需要改变任何 schema 或 enum。
 
 在用户确认前，不要写代码。

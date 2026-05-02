@@ -7,6 +7,7 @@
 第 4 轮已完成并验收通过。
 第 5 轮已完成并验收通过。
 第 6 轮 Phase 6A 已完成（上传 + 创建任务 + 查询状态）。
+第 6 轮 Phase 6B 已完成（Celery worker + 任务入队 + worker 测试）。
 
 ## Phase 6A Completed
 - 实现 db/session.py：_build_engine 支持 SQLite（check_same_thread=False）和 PostgreSQL（pool_pre_ping=True）。
@@ -26,6 +27,38 @@
 - py_compile 通过：session.py、files.py、tasks.py、main.py、test_api_files_tasks.py 无语法错误。
 - pytest tests/ -v：125 passed（第 1-5 轮 114 + 第 6A 轮 11）。
 - 未改变任何数据契约。
+
+## Phase 6B Completed
+- 新增 app/workers/celery_app.py：Celery app 配置，使用 Redis broker，JSON 序列化，autodiscover_tasks。
+- 新增 process_review_task Celery task（bind=True，name="process_review_task"）。
+- 新增 _execute helper：加载 ReviewTask → 标记 parsing → 加载 Document → 构造 ReviewConfig → 调用 run_review_pipeline → 保存 OutputFile 记录 → 更新任务统计 → 标记 completed；异常时调用 _fail 标记 failed。
+- POST /api/tasks 创建任务后调用 process_review_task.delay(task_id) 入队。
+- 新建任务初始状态从 created 改为 queued。
+- 更新 test_api_files_tasks.py：mock Celery .delay()，状态断言从 created 改为 queued。
+- 新增 tests/test_celery_worker.py，包含 5 个 worker 测试：happy path 完成、output_files 创建、task 不存在、document 不存在、pipeline 异常。
+- 修复测试 fixture 中无效 enum 值：review_mode="language" → ReviewMode.LANGUAGE_ONLY.value，review_strength="normal" → ReviewStrength.STANDARD.value。
+- 后端完整测试通过：130 passed（第 1-5 轮 114 + 第 6A 轮 11 + 第 6B 轮 5）。
+- 未修改 schemas、enums、CLAUDE.md、requirements.txt。
+- 未改变 pipeline contract。
+- import 路径统一使用 from app.xxx import ...
+
+## Phase 6B Validation
+- py_compile 通过：celery_app.py、workers/tasks.py、api/routes/tasks.py、test_celery_worker.py 无语法错误。
+- pytest tests/ -q：130 passed。
+- git diff --stat 只含 4 个修改文件 + 1 个新增文件。
+- 未改变任何数据契约。
+
+## Phase 6 Remaining
+第 6 轮尚未完成的内容：
+
+- GET /api/tasks/{task_id}/downloads：查询下载文件列表接口。
+- GET /api/files/download/{file_id}：下载结果文件接口。
+- 持久化 paragraphs：将 pipeline 返回的 ParsedParagraph 写入 paragraphs 表。
+- 持久化 format_issues：将 pipeline 返回的 FormatIssue 写入 format_issues 表。
+- 持久化 review_results：将 pipeline 返回的 LanguageReviewResult 写入 review_results 表。
+- 下载安全校验：file_id 验证、路径遍历防护、Content-Type 设置。
+- 下载接口测试。
+- DB persistence 测试：验证 paragraphs/format_issues/review_results 记录正确写入。
 
 ## Phase 1 Completed
 - 创建完整项目骨架。

@@ -32,24 +32,6 @@
 - 第 1 轮未修改 CLAUDE.md。
 - 第 1 轮未改变数据契约。
 
-
-
-## Critical Constraints
-- 每轮开始前必须先阅读 CLAUDE.md。
-- 不要改变已有 schemas。
-- 不要改变已有 enums。
-- 不要重构已经可运行的代码。
-- 后端 import 路径统一使用 from app.xxx import ...
-- CLI 工具统一从 backend 目录运行，例如：
-  cd backend
-  python -m app.utils.inspect_docx ../path/to/file.docx
-- Pydantic list 默认值必须使用 Field(default_factory=list)。
-- MVP output_mode 固定为 appendix。
-- 原始 docx 永不修改。
-- 公式段默认跳过。
-- MVP 只审校 paragraph_type=body 的段落。
-- CLI、API、Worker 后续必须共用同一个 pipeline。
-
 ## Phase 2 Completed
 - 实现 document_parser.py：parse_docx(file_path) -> list[ParsedParagraph]。
 - 使用 python-docx + lxml 解析 .docx 文件。
@@ -72,86 +54,6 @@
 - 测试覆盖：empty、formula（4 种 XML 变体）、heading（含中文标题样式）、figure_caption、table_caption、reference（含章节上下文）、code、body、should_process 全部类型。
 - import 路径统一使用 from app.xxx import ...
 - 未改变任何数据契约。
-
-## Phase 2 Allowed Scope
-只允许实现以下文件或测试：
-
-- backend/app/services/document_parser.py
-- backend/app/services/paragraph_classifier.py
-- backend/app/utils/inspect_docx.py
-- backend/tests/test_paragraph_classifier.py
-
-第 2 轮目标：
-1. 使用 python-docx + lxml 解析 .docx。
-2. 输出 list[ParsedParagraph]。
-3. 提取 uid、index、text、style_name、raw_xml。
-4. 提取 runs 信息。
-5. 提取 paragraph_format。
-6. 检测 has_formula、has_image、has_table。
-7. 识别 body、heading、formula、figure_caption、table_caption、reference、code、empty、unknown。
-8. 公式检测优先使用 raw_xml 中的 oMath / oMathPara / m:oMath / m:oMathPara。
-9. 符号密度只作为辅助判断。
-10. MVP 只让 body 的 should_process=true。
-11. formula、reference、code、empty、heading、figure_caption、table_caption 都不处理，并设置 skip_reason。
-12. inspect_docx.py 支持：
-    cd backend
-    python -m app.utils.inspect_docx ../path/to/file.docx
-13. inspect_docx.py 输出：
-    - 总段落数
-    - 各段落类型数量
-    - 前 20 个段落的 uid、type、has_formula、style_name、text preview
-
-## Phase 2 Classification Priority
-段落分类优先级：
-
-1. empty：文本为空或仅空白；
-2. formula：raw_xml 中包含 oMath / oMathPara / m:oMath / m:oMathPara；
-3. heading：style_name 包含 Heading 或 标题；
-4. figure_caption：文本以 图、Figure、Fig. 开头；
-5. table_caption：文本以 表、Table 开头；
-6. reference：位于参考文献章节后，或文本以 [1]、[2] 等编号开头；
-7. code：符号密度高或疑似代码/路径/命令；
-8. body：普通自然语言正文；
-9. unknown：无法判断。
-
-## Phase 2 Forbidden
-第 2 轮禁止做以下内容：
-
-- 不接数据库。
-- 不接 API。
-- 不生成 Word / Excel / HTML 输出文件。
-- 不接 LLM。
-- 不实现格式检查。
-- 不实现 pipeline。
-- 不实现 Celery。
-- 不实现前端页面。
-- 不改变 schemas。
-- 不改变 enums。
-- 不改变数据契约。
-- 不修改 CLAUDE.md。
-- 不做当前阶段范围之外的功能。
-
-## Dependency Rule for Phase 2
-第 2 轮默认不修改 requirements.txt。
-如果发现 python-docx 或 lxml 未在 requirements.txt 中，必须先报告并等待用户确认，不要擅自修改依赖文件。
-
-第 2 轮不得修改 backend/app/schemas/* 和 backend/app/core/enums.py。
-只能导入和使用已有 ParsedParagraph、RunInfo、ParagraphFormatInfo、ParagraphType。
-如果发现现有 schema 无法满足解析需求，必须停止并询问用户。
-
-## Test Commands
-第 2 轮完成后至少运行：
-
-cd backend
-pytest tests/ -v
-
-如需要手动检查 docx：
-
-cd backend
-python -m app.utils.inspect_docx ../path/to/file.docx
-
-## Next Phase
-第 4 轮：LLM mock + 学术语言审校。
 
 ## Phase 3 Completed
 - 实现 format_rule_engine.py：run_format_checks(paragraphs, template_path) -> list[FormatIssue]。
@@ -176,6 +78,26 @@ python -m app.utils.inspect_docx ../path/to/file.docx
 - git diff --name-only 只含 format_rule_engine.py、check_format.py、test_format_rule_engine.py。
 - import 路径统一使用 from app.xxx import ...
 - 未改变任何数据契约。
+
+## Critical Constraints
+- 每轮开始前必须先阅读 CLAUDE.md。
+- 不要改变已有 schemas。
+- 不要改变已有 enums。
+- 不要重构已经可运行的代码。
+- 后端 import 路径统一使用 from app.xxx import ...
+- CLI 工具统一从 backend 目录运行，例如：
+  cd backend
+  python -m app.utils.inspect_docx ../path/to/file.docx
+- Pydantic list 默认值必须使用 Field(default_factory=list)。
+- MVP output_mode 固定为 appendix。
+- 原始 docx 永不修改。
+- 公式段默认跳过。
+- MVP 只审校 paragraph_type=body 的段落。
+- CLI、API、Worker 后续必须共用同一个 pipeline。
+- 不要擅自修改 requirements.txt；如确需新增依赖，必须先说明原因并等待确认。
+
+## Next Phase
+第 4 轮：LLM mock + 学术语言审校。
 
 ## Phase 4 Allowed Scope
 只允许实现以下文件或测试：
@@ -261,8 +183,6 @@ python -m app.utils.review_language ../path/to/file.docx
 - formula/reference/code/empty/heading/caption/unknown 均不会送入语言审校；
 - mock LLM 命中关键词时返回模拟问题；
 - mock LLM 未命中问题时返回 need_revision=false。
-
-
 
 ## Next Session Instructions
 新会话开始时，必须先阅读：

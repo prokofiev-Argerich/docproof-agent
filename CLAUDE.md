@@ -351,8 +351,8 @@ class RiskLevel(str, Enum):
 所有文档解析阶段统一输出这个结构。
 
 ```python
-from pydantic import BaseModel
-from backend.app.core.enums import ParagraphType
+from pydantic import BaseModel, Field
+from app.core.enums import ParagraphType
 
 
 class RunInfo(BaseModel):
@@ -392,7 +392,7 @@ class ParsedParagraph(BaseModel):
     chapter_title: str | None = None
     section_title: str | None = None
 
-    runs: list[RunInfo] = []
+    runs: list[RunInfo] = Field(default_factory=list)
     paragraph_format: ParagraphFormatInfo | None = None
 ```
 
@@ -402,7 +402,7 @@ class ParsedParagraph(BaseModel):
 
 ```python
 from pydantic import BaseModel
-from backend.app.core.enums import RiskLevel
+from app.core.enums import RiskLevel
 
 
 class FormatIssue(BaseModel):
@@ -420,8 +420,8 @@ class FormatIssue(BaseModel):
 ## 6.3 LanguageReviewInput
 
 ```python
-from pydantic import BaseModel
-from backend.app.core.enums import ParagraphType, ReviewStrength
+from pydantic import BaseModel, Field
+from app.core.enums import ParagraphType, ReviewStrength
 
 
 class LanguageReviewInput(BaseModel):
@@ -432,8 +432,8 @@ class LanguageReviewInput(BaseModel):
     previous_text: str | None = None
     next_text: str | None = None
 
-    glossary: list[str] = []
-    protected_terms: list[str] = []
+    glossary: list[str] = Field(default_factory=list)
+    protected_terms: list[str] = Field(default_factory=list)
 
     review_strength: ReviewStrength = ReviewStrength.STANDARD
 ```
@@ -444,7 +444,7 @@ class LanguageReviewInput(BaseModel):
 
 ```python
 from pydantic import BaseModel
-from backend.app.core.enums import RiskLevel
+from app.core.enums import RiskLevel
 
 
 class LanguageIssue(BaseModel):
@@ -477,8 +477,8 @@ unit_format_issue
 ## 6.5 LanguageReviewResult
 
 ```python
-from pydantic import BaseModel
-from backend.app.core.enums import RiskLevel
+from pydantic import BaseModel, Field
+from app.core.enums import RiskLevel
 
 
 class StyleScore(BaseModel):
@@ -496,9 +496,9 @@ class LanguageReviewResult(BaseModel):
     original_text: str
     revised_text: str | None = None
 
-    language_issues: list[LanguageIssue] = []
-    suggestions: list[str] = []
-    reasons: list[str] = []
+    language_issues: list[LanguageIssue] = Field(default_factory=list)
+    suggestions: list[str] = Field(default_factory=list)
+    reasons: list[str] = Field(default_factory=list)
 
     style_score: StyleScore | None = None
     risk_level: RiskLevel = RiskLevel.LOW
@@ -511,8 +511,8 @@ class LanguageReviewResult(BaseModel):
 ## 6.6 ReviewConfig
 
 ```python
-from pydantic import BaseModel
-from backend.app.core.enums import ReviewMode, ReviewStrength, FormulaMode
+from pydantic import BaseModel, Field
+from app.core.enums import ReviewMode, ReviewStrength, FormulaMode
 
 
 class ReviewConfig(BaseModel):
@@ -522,7 +522,7 @@ class ReviewConfig(BaseModel):
     formula_mode: FormulaMode = FormulaMode.SKIP
     output_mode: str = "appendix"
     style_template_id: str = "academic_cn"
-    glossary: list[str] = []
+    glossary: list[str] = Field(default_factory=list)
 ```
 
 MVP 只支持：
@@ -544,7 +544,7 @@ output_mode = appendix
 输出文件生成模块只吃这个结构。
 
 ```python
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ReviewPipelineResult(BaseModel):
@@ -552,9 +552,9 @@ class ReviewPipelineResult(BaseModel):
     original_filename: str
     original_file_path: str
 
-    paragraphs: list[ParsedParagraph]
-    format_issues: list[FormatIssue]
-    language_results: list[LanguageReviewResult]
+    paragraphs: list[ParsedParagraph] = Field(default_factory=list)
+    format_issues: list[FormatIssue] = Field(default_factory=list)
+    language_results: list[LanguageReviewResult] = Field(default_factory=list)
 
     output_dir: str
 

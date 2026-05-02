@@ -6,7 +6,26 @@
 第 3 轮已完成并验收通过。
 第 4 轮已完成并验收通过。
 第 5 轮已完成并验收通过。
-第 6 轮尚未开始。
+第 6 轮 Phase 6A 已完成（上传 + 创建任务 + 查询状态）。
+
+## Phase 6A Completed
+- 实现 db/session.py：_build_engine 支持 SQLite（check_same_thread=False）和 PostgreSQL（pool_pre_ping=True）。
+- 实现 get_db dependency（已有，本轮增加 Session 类型注解）。
+- 实现 POST /api/files/upload：只接受 .docx，安全化文件名，保存到 storage/uploads/{doc_id}/，创建 documents 记录，返回 document_id/filename/file_size。
+- 实现 POST /api/tasks：校验 document_id 存在，校验 split_mode/formula_mode/output_mode 只接受 MVP 值（paragraph/skip/appendix），不支持的值返回 501，创建 review_tasks 记录，返回 task_id/status。
+- 实现 GET /api/tasks/{task_id}：返回 task_id/status/total_paragraphs/processed_paragraphs/skipped_paragraphs/failed_paragraphs/progress，不存在返回 404。
+- 更新 main.py：注册 /api/health、/api/files、/api/tasks 路由。
+- 实现 test_api_files_tasks.py，11 个测试全部通过。
+- 测试使用 SQLite in-memory + StaticPool，不依赖 PostgreSQL。
+- 未修改 schemas、enums、CLAUDE.md、requirements.txt。
+- 未调用 pipeline、LLM、Celery。
+- 未实现下载接口、worker、前端。
+- import 路径统一使用 from app.xxx import ...
+
+## Phase 6A Validation
+- py_compile 通过：session.py、files.py、tasks.py、main.py、test_api_files_tasks.py 无语法错误。
+- pytest tests/ -v：125 passed（第 1-5 轮 114 + 第 6A 轮 11）。
+- 未改变任何数据契约。
 
 ## Phase 1 Completed
 - 创建完整项目骨架。

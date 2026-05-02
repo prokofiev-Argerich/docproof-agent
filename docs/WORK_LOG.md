@@ -2,7 +2,8 @@
 
 ## Current Phase
 第 1 轮已完成并验收通过。
-第 2 轮尚未开始。
+第 2 轮已完成并验收通过。
+第 3 轮尚未开始。
 
 ## Phase 1 Completed
 - 创建完整项目骨架。
@@ -30,6 +31,8 @@
 - 第 1 轮未修改 CLAUDE.md。
 - 第 1 轮未改变数据契约。
 
+
+
 ## Critical Constraints
 - 每轮开始前必须先阅读 CLAUDE.md。
 - 不要改变已有 schemas。
@@ -46,8 +49,31 @@
 - MVP 只审校 paragraph_type=body 的段落。
 - CLI、API、Worker 后续必须共用同一个 pipeline。
 
+## Phase 2 Completed
+- 实现 document_parser.py：parse_docx(file_path) -> list[ParsedParagraph]。
+- 使用 python-docx + lxml 解析 .docx 文件。
+- 提取 uid、index、text、style_name、raw_xml、runs、paragraph_format。
+- 检测 has_formula（XML 中 oMath/oMathPara/m:oMath/m:oMathPara）。
+- 检测 has_image（a:blip/wp:inline/wp:anchor/v:imagedata）。
+- 检测 has_table（w:tbl）。
+- 实现 paragraph_classifier.py：classify_paragraphs + decide_should_process。
+- 分类优先级：empty > formula > heading > figure_caption > table_caption > reference > code > body > unknown。
+- 参考文献章节上下文追踪：进入参考文献标题后，后续段落标记为 reference，直到遇到下一个 heading。
+- should_process 规则：body=true，其余均 false 并设置 skip_reason。
+- 实现 inspect_docx.py CLI 工具。
+- 实现 test_paragraph_classifier.py，32 个测试全部通过。
+- 未修改 schemas、enums、CLAUDE.md。
+- 未修改 requirements.txt。
+- 未接数据库、API、LLM。
+
+## Phase 2 Validation
+- pytest tests/ -v：32 passed（含第 1 轮 test_health 1 passed + 第 2 轮 31 passed）。
+- 测试覆盖：empty、formula（4 种 XML 变体）、heading（含中文标题样式）、figure_caption、table_caption、reference（含章节上下文）、code、body、should_process 全部类型。
+- import 路径统一使用 from app.xxx import ...
+- 未改变任何数据契约。
+
 ## Next Phase
-第 2 轮：docx 解析 + 段落类型识别。
+第 3 轮：格式检查。
 
 ## Phase 2 Allowed Scope
 只允许实现以下文件或测试：
@@ -77,6 +103,19 @@
     - 各段落类型数量
     - 前 20 个段落的 uid、type、has_formula、style_name、text preview
 
+## Phase 2 Classification Priority
+段落分类优先级：
+
+1. empty：文本为空或仅空白；
+2. formula：raw_xml 中包含 oMath / oMathPara / m:oMath / m:oMathPara；
+3. heading：style_name 包含 Heading 或 标题；
+4. figure_caption：文本以 图、Figure、Fig. 开头；
+5. table_caption：文本以 表、Table 开头；
+6. reference：位于参考文献章节后，或文本以 [1]、[2] 等编号开头；
+7. code：符号密度高或疑似代码/路径/命令；
+8. body：普通自然语言正文；
+9. unknown：无法判断。
+
 ## Phase 2 Forbidden
 第 2 轮禁止做以下内容：
 
@@ -93,6 +132,14 @@
 - 不改变数据契约。
 - 不修改 CLAUDE.md。
 - 不做当前阶段范围之外的功能。
+
+## Dependency Rule for Phase 2
+第 2 轮默认不修改 requirements.txt。
+如果发现 python-docx 或 lxml 未在 requirements.txt 中，必须先报告并等待用户确认，不要擅自修改依赖文件。
+
+第 2 轮不得修改 backend/app/schemas/* 和 backend/app/core/enums.py。
+只能导入和使用已有 ParsedParagraph、RunInfo、ParagraphFormatInfo、ParagraphType。
+如果发现现有 schema 无法满足解析需求，必须停止并询问用户。
 
 ## Test Commands
 第 2 轮完成后至少运行：

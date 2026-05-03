@@ -1,3 +1,5 @@
+﻿from __future__ import annotations
+
 import shutil
 from pathlib import Path
 
@@ -8,6 +10,11 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from app.core.enums import ParagraphType
 from app.schemas.document import ParsedParagraph
 from app.schemas.format import FormatIssue
+from app.schemas.logic import (
+    GlobalLogicReviewResult,
+    RiskCalibrationResult,
+    StrictCriticResult,
+)
 from app.schemas.review import LanguageReviewResult
 
 
@@ -18,6 +25,9 @@ def generate_review_docx(
     paragraphs: list[ParsedParagraph],
     format_issues: list[FormatIssue],
     language_results: list[LanguageReviewResult],
+    global_logic_result: GlobalLogicReviewResult | None = None,
+    strict_critic_result: StrictCriticResult | None = None,
+    risk_calibration_result: RiskCalibrationResult | None = None,
 ) -> str:
     output_path = str(Path(output_dir) / f"{safe_original_name}_AI_review.docx")
 
@@ -46,6 +56,9 @@ def generate_review_docx(
 
     if not has_content:
         doc.add_paragraph("未发现需要修改的问题。")
+        _add_phase8_sections(
+            doc, global_logic_result, strict_critic_result, risk_calibration_result,
+        )
         doc.save(output_path)
         return output_path
 
@@ -58,17 +71,21 @@ def generate_review_docx(
             continue
 
         lang_result = lang_map.get(uid)
-        fmt_issues = fmt_map.get(uid, [])
+        fmt_issues_for_para = fmt_map.get(uid, [])
 
         has_lang = lang_result is not None and (
             lang_result.need_revision or lang_result.language_issues
         )
-        has_fmt = bool(fmt_issues)
+        has_fmt = bool(fmt_issues_for_para)
 
         if not has_lang and not has_fmt:
             continue
 
-        _add_paragraph_section(doc, para, lang_result, fmt_issues)
+        _add_paragraph_section(doc, para, lang_result, fmt_issues_for_para)
+
+    _add_phase8_sections(
+        doc, global_logic_result, strict_critic_result, risk_calibration_result,
+    )
 
     doc.save(output_path)
     return output_path
@@ -110,7 +127,8 @@ def _add_paragraph_section(
     doc.add_paragraph(f"原文：{orig_text}")
 
     if lang_result and lang_result.need_revision and lang_result.revised_text:
-        rev_text = lang_result.revised_text[:200] + "..." if len(lang_result.revised_text) > 200 else lang_result.revised_text
+        rev = lang_result.revised_text
+        rev_text = rev[:200] + "..." if len(rev) > 200 else rev
         doc.add_paragraph(f"修改后：{rev_text}")
 
     if lang_result and lang_result.language_issues:
@@ -155,4 +173,55 @@ def _add_format_issues(doc: Document, issues: list[FormatIssue]) -> None:
     for issue in issues:
         doc.add_paragraph(
             f"  [{issue.severity.value}] {issue.issue_name}: {issue.suggestion}",
+        )
+
+
+def _add_phase8_sections(
+    doc: Document,
+    global_logic_result: GlobalLogicReviewResult | None,
+    strict_critic_result: StrictCriticResult | None,
+    risk_calibration_result: RiskCalibrationResult | None,
+) -> None:
+    has_any = (
+        global_logic_result is not None
+        or strict_critic_result is not None
+        or risk_calibration_result is not None
+    )
+    if not has_any:
+        return
+
+    doc.add_page_break()
+    heading = doc.add_heading("结构逻辑与深度审查", level=1)
+    heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
+
+    if global_logic_result is not None:
+        doc.add_heading("全局逻辑审查", level=2)
+        doc.add_paragraph(global_logic_result.summary)
+        for issue in global_logic_result.issues:
+            p = doc.add_paragraph()
+            run = p.add_run(f"[{issue.severity.value}] {issue.title}")
+            run.bold = True
+            doc.add_paragraph(f"  类型: {issue.issue_type}")
+            doc.add_paragraph(f"  描述: {issue.description}")
+            doc.add_paragraph(f"  建议: {issue.suggestion}")
+            doc.add_paragraph("")
+
+    if strict_critic_result is not None:
+        doc.add_heading("严格审稿人意见", level=2)
+        doc.add_paragraph(strict_critic_result.summary)
+        for finding in strict_critic_result.findings:
+            p = doc.add_paragraph()
+            run = p.add_run(f"[{finding.severity.value}] {finding.title}")
+            run.bold = True
+            doc.add_paragraph(f"  类型: {finding.finding_type}")
+            doc.add_paragraph(f"  批评: {finding.critique}")
+            doc.add_paragraph(f"  建议: {finding.recommendation}")
+            doc.add_paragraph("")
+
+    if risk_calibration_result is not None:
+        doc.add_heading("风险校准摘要", level=2)
+        doc.add_paragraph(risk_calibration_result.summary)
+        doc.add_paragraph(
+            f"高风险: {risk_calibration_result.high_risk_count}，"
+            f"严重风险: {risk_calibration_result.critical_risk_count}"
         )

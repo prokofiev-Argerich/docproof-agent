@@ -1,10 +1,12 @@
 import os
 import shutil
 import uuid
+from pathlib import Path
 
 import pytest
 from docx import Document
 
+from app.core.config import settings
 from app.core.enums import ParagraphType, ReviewMode, RiskLevel
 from app.schemas.output import ReviewPipelineResult
 from app.schemas.task import ReviewConfig
@@ -33,7 +35,7 @@ def task_id():
 @pytest.fixture(autouse=True)
 def cleanup_outputs():
     yield
-    out_dir = os.path.join("storage", "outputs")
+    out_dir = settings.STORAGE_OUTPUTS_DIR
     if os.path.exists(out_dir):
         for name in os.listdir(out_dir):
             full = os.path.join(out_dir, name)
@@ -154,14 +156,80 @@ class TestRunReviewPipelineStrictReviewer:
             run_review_pipeline(task_id, sample_docx, "test_paper.docx", config)
 
 
+class TestPipelinePhase8:
+    def test_combined_has_logic_context(self, sample_docx, task_id):
+        config = ReviewConfig(review_mode=ReviewMode.COMBINED)
+        result = run_review_pipeline(task_id, sample_docx, "test_paper.docx", config)
+        assert result.logic_context is not None
+
+    def test_combined_has_global_logic_result(self, sample_docx, task_id):
+        config = ReviewConfig(review_mode=ReviewMode.COMBINED)
+        result = run_review_pipeline(task_id, sample_docx, "test_paper.docx", config)
+        assert result.global_logic_result is not None
+        assert hasattr(result.global_logic_result, "issues")
+        assert hasattr(result.global_logic_result, "summary")
+
+    def test_combined_has_strict_critic_result(self, sample_docx, task_id):
+        config = ReviewConfig(review_mode=ReviewMode.COMBINED)
+        result = run_review_pipeline(task_id, sample_docx, "test_paper.docx", config)
+        assert result.strict_critic_result is not None
+        assert hasattr(result.strict_critic_result, "findings")
+        assert hasattr(result.strict_critic_result, "summary")
+
+    def test_combined_has_risk_calibration_result(self, sample_docx, task_id):
+        config = ReviewConfig(review_mode=ReviewMode.COMBINED)
+        result = run_review_pipeline(task_id, sample_docx, "test_paper.docx", config)
+        assert result.risk_calibration_result is not None
+        assert hasattr(result.risk_calibration_result, "calibrated_issues")
+        assert hasattr(result.risk_calibration_result, "calibrated_findings")
+        assert hasattr(result.risk_calibration_result, "high_risk_count")
+        assert hasattr(result.risk_calibration_result, "critical_risk_count")
+
+    def test_combined_stats_include_phase8_keys(self, sample_docx, task_id):
+        config = ReviewConfig(review_mode=ReviewMode.COMBINED)
+        result = run_review_pipeline(task_id, sample_docx, "test_paper.docx", config)
+        for key in (
+            "logic_issue_count",
+            "strict_finding_count",
+            "high_risk_count",
+            "critical_risk_count",
+        ):
+            assert key in result.stats
+
+    def test_format_only_no_phase8(self, sample_docx, task_id):
+        config = ReviewConfig(review_mode=ReviewMode.FORMAT_ONLY)
+        result = run_review_pipeline(task_id, sample_docx, "test_paper.docx", config)
+        assert result.logic_context is None
+        assert result.global_logic_result is None
+        assert result.strict_critic_result is None
+        assert result.risk_calibration_result is None
+
+    def test_language_only_no_phase8(self, sample_docx, task_id):
+        config = ReviewConfig(review_mode=ReviewMode.LANGUAGE_ONLY)
+        result = run_review_pipeline(task_id, sample_docx, "test_paper.docx", config)
+        assert result.logic_context is None
+        assert result.global_logic_result is None
+        assert result.strict_critic_result is None
+        assert result.risk_calibration_result is None
+
+
 class TestPipelineOutputPaths:
     def test_output_in_storage_outputs(self, sample_docx, task_id):
         config = ReviewConfig(review_mode=ReviewMode.COMBINED)
         result = run_review_pipeline(task_id, sample_docx, "test_paper.docx", config)
-        expected_prefix = os.path.join("storage", "outputs", task_id)
+        expected_prefix = str(Path(settings.STORAGE_OUTPUTS_DIR) / task_id)
         assert result.output_dir == expected_prefix
         for f in result.stats["output_files"]:
             assert f.startswith(expected_prefix)
+
+    def test_output_files_under_configured_dir(self, sample_docx, task_id):
+        """output_files paths must resolve inside STORAGE_OUTPUTS_DIR (download safety)."""
+        config = ReviewConfig(review_mode=ReviewMode.COMBINED)
+        result = run_review_pipeline(task_id, sample_docx, "test_paper.docx", config)
+        resolved_base = Path(settings.STORAGE_OUTPUTS_DIR).resolve()
+        for f in result.stats["output_files"]:
+            resolved_f = Path(f).resolve()
+            resolved_f.relative_to(resolved_base)  # raises ValueError if outside
 
     def test_output_filenames(self, sample_docx, task_id):
         config = ReviewConfig(review_mode=ReviewMode.COMBINED)

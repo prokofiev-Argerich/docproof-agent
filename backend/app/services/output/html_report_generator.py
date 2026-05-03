@@ -1,9 +1,16 @@
+from __future__ import annotations
+
 from collections import Counter
 from pathlib import Path
 
 from app.core.enums import ParagraphType
 from app.schemas.document import ParsedParagraph
 from app.schemas.format import FormatIssue
+from app.schemas.logic import (
+    GlobalLogicReviewResult,
+    RiskCalibrationResult,
+    StrictCriticResult,
+)
 from app.schemas.review import LanguageReviewResult
 
 
@@ -14,6 +21,9 @@ def generate_html_report(
     format_issues: list[FormatIssue],
     language_results: list[LanguageReviewResult],
     stats: dict,
+    global_logic_result: GlobalLogicReviewResult | None = None,
+    strict_critic_result: StrictCriticResult | None = None,
+    risk_calibration_result: RiskCalibrationResult | None = None,
 ) -> str:
     output_path = str(Path(output_dir) / f"{safe_original_name}_AI_report.html")
 
@@ -44,6 +54,9 @@ def generate_html_report(
         risk_counter=risk_counter,
         fmt_severity_counter=fmt_severity_counter,
         top_results=deduped_top,
+        global_logic_result=global_logic_result,
+        strict_critic_result=strict_critic_result,
+        risk_calibration_result=risk_calibration_result,
     )
 
     Path(output_path).write_text(html, encoding="utf-8")
@@ -57,6 +70,9 @@ def _build_html(
     risk_counter: Counter,
     fmt_severity_counter: Counter,
     top_results: list[LanguageReviewResult],
+    global_logic_result: GlobalLogicReviewResult | None = None,
+    strict_critic_result: StrictCriticResult | None = None,
+    risk_calibration_result: RiskCalibrationResult | None = None,
 ) -> str:
     top_rows = ""
     for r in top_results:
@@ -86,6 +102,10 @@ def _build_html(
         if count > 0:
             fmt_rows += f"<tr><td>{sev}</td><td>{count}</td></tr>\n"
 
+    phase8_html = _build_phase8_html(
+        global_logic_result, strict_critic_result, risk_calibration_result,
+    )
+
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -95,6 +115,7 @@ def _build_html(
 body {{ font-family: "Microsoft YaHei", "Segoe UI", sans-serif; margin: 2em; color: #333; }}
 h1 {{ color: #1a3c6e; border-bottom: 2px solid #1a3c6e; padding-bottom: 0.3em; }}
 h2 {{ color: #2a5a8e; margin-top: 1.5em; }}
+h3 {{ color: #3a6a9e; margin-top: 1em; }}
 table {{ border-collapse: collapse; width: 100%; margin: 1em 0; }}
 th, td {{ border: 1px solid #ccc; padding: 8px 12px; text-align: left; }}
 th {{ background: #f0f4f8; }}
@@ -137,8 +158,76 @@ tr:nth-child(even) {{ background: #fafafa; }}
 {top_rows if top_rows else "<tr><td colspan='5'>无需修改的段落</td></tr>"}
 </table>
 
+{phase8_html}
 </body>
 </html>"""
+
+
+def _build_phase8_html(
+    global_logic_result: GlobalLogicReviewResult | None,
+    strict_critic_result: StrictCriticResult | None,
+    risk_calibration_result: RiskCalibrationResult | None,
+) -> str:
+    if (
+        global_logic_result is None
+        and strict_critic_result is None
+        and risk_calibration_result is None
+    ):
+        return ""
+
+    parts: list[str] = []
+
+    if global_logic_result is not None and global_logic_result.issues:
+        rows = ""
+        for issue in global_logic_result.issues:
+            rows += (
+                f"<tr>"
+                f"<td>{_esc(issue.issue_type)}</td>"
+                f"<td>{_esc(issue.title)}</td>"
+                f"<td>{_esc(issue.description)}</td>"
+                f"<td>{_esc(issue.severity.value)}</td>"
+                f"<td>{_esc(issue.suggestion)}</td>"
+                f"</tr>\n"
+            )
+        parts.append(
+            f'<h2>结构逻辑审查</h2>\n'
+            f'<p>{_esc(global_logic_result.summary)}</p>\n'
+            f'<table>\n'
+            f'<tr><th>问题类型</th><th>标题</th>'
+            f'<th>描述</th><th>严重程度</th><th>建议</th></tr>\n'
+            f'{rows}</table>'
+        )
+
+    if strict_critic_result is not None and strict_critic_result.findings:
+        rows = ""
+        for f in strict_critic_result.findings:
+            rows += (
+                f"<tr>"
+                f"<td>{_esc(f.finding_type)}</td>"
+                f"<td>{_esc(f.title)}</td>"
+                f"<td>{_esc(f.critique)}</td>"
+                f"<td>{_esc(f.severity.value)}</td>"
+                f"<td>{_esc(f.recommendation)}</td>"
+                f"</tr>\n"
+            )
+        parts.append(
+            f'<h2>严格审稿人意见</h2>\n'
+            f'<p>{_esc(strict_critic_result.summary)}</p>\n'
+            f'<table>\n'
+            f'<tr><th>类型</th><th>标题</th>'
+            f'<th>批评</th><th>严重程度</th><th>建议</th></tr>\n'
+            f'{rows}</table>'
+        )
+
+    if risk_calibration_result is not None:
+        parts.append(
+            f'<h2>风险校准摘要</h2>\n'
+            f'<p>{_esc(risk_calibration_result.summary)}</p>\n'
+            f'<p>高风险: {risk_calibration_result.high_risk_count}，'
+            f'严重风险: {risk_calibration_result.critical_risk_count}</p>'
+        )
+
+    return "\n".join(parts)
 
 
 def _esc(text: str) -> str:

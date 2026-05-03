@@ -8,6 +8,13 @@ from openpyxl import load_workbook
 from app.core.enums import LanguageIssueType, ParagraphType, RiskLevel
 from app.schemas.document import ParsedParagraph
 from app.schemas.format import FormatIssue
+from app.schemas.logic import (
+    GlobalLogicReviewResult,
+    LogicIssue,
+    RiskCalibrationResult,
+    StrictCriticFinding,
+    StrictCriticResult,
+)
 from app.schemas.review import LanguageIssue, LanguageReviewResult
 from app.services.output.review_docx_generator import generate_review_docx
 from app.services.output.review_table_generator import generate_review_table_xlsx
@@ -163,17 +170,18 @@ class TestReviewTableGenerator:
         wb = load_workbook(path)
         ws = wb.active
         headers = [cell.value for cell in ws[1]]
-        assert "paragraph_uid" in headers
-        assert "original_text" in headers
-        assert "revised_text" in headers
-        assert "risk_level" in headers
+        assert "段落ID" in headers
+        assert "原文" in headers
+        assert "修改后" in headers
+        assert "风险等级" in headers
 
-    def test_row_count_matches_paragraphs(self, output_dir, paragraphs, format_issues, lang_results):
+    def test_row_count_matches_processable(self, output_dir, paragraphs, format_issues, lang_results):
         path = generate_review_table_xlsx(output_dir, "orig", paragraphs, format_issues, lang_results)
         wb = load_workbook(path)
         ws = wb.active
         row_count = ws.max_row - 1
-        assert row_count == len(paragraphs)
+        processable = sum(1 for p in paragraphs if p.should_process)
+        assert row_count == processable
 
     def test_paragraph_uid_in_rows(self, output_dir, paragraphs, format_issues, lang_results):
         path = generate_review_table_xlsx(output_dir, "orig", paragraphs, format_issues, lang_results)
@@ -181,7 +189,7 @@ class TestReviewTableGenerator:
         ws = wb.active
         uids = [ws.cell(row=r, column=1).value for r in range(2, ws.max_row + 1)]
         assert "P000001" in uids
-        assert "P000004" in uids
+        assert "P000002" in uids
 
 
 class TestHtmlReportGenerator:
@@ -227,3 +235,142 @@ class TestSafeOriginalName:
     def test_chinese_name(self, sample_docx, output_dir, paragraphs, format_issues, lang_results):
         path = generate_review_docx(sample_docx, output_dir, "毕业论文", paragraphs, format_issues, lang_results)
         assert "毕业论文_AI_review.docx" in path
+
+
+def _make_phase8_fixtures():
+    logic_result = GlobalLogicReviewResult(
+        status="success",
+        issues=[
+            LogicIssue(
+                issue_type="contradiction",
+                title="前后矛盾",
+                description="第一段和第三段存在矛盾",
+                suggestion="统一表述",
+                severity=RiskLevel.HIGH,
+            ),
+        ],
+        summary="发现1个逻辑问题",
+    )
+    critic_result = StrictCriticResult(
+        status="success",
+        findings=[
+            StrictCriticFinding(
+                finding_type="weak_evidence",
+                title="证据不足",
+                critique="缺乏实验数据支撑",
+                recommendation="补充实验结果",
+                severity=RiskLevel.MEDIUM,
+            ),
+        ],
+        summary="发现1个审稿意见",
+    )
+    calibration_result = RiskCalibrationResult(
+        status="success",
+        calibrated_issues=[
+            LogicIssue(
+                issue_type="contradiction",
+                title="前后矛盾",
+                description="第一段和第三段存在矛盾",
+                suggestion="统一表述",
+                severity=RiskLevel.HIGH,
+            ),
+        ],
+        calibrated_findings=[
+            StrictCriticFinding(
+                finding_type="weak_evidence",
+                title="证据不足",
+                critique="缺乏实验数据支撑",
+                recommendation="补充实验结果",
+                severity=RiskLevel.MEDIUM,
+            ),
+        ],
+        high_risk_count=1,
+        critical_risk_count=0,
+        summary="校准完成：高风险1个",
+    )
+    return logic_result, critic_result, calibration_result
+
+
+class TestPhase8DocxGenerator:
+    def test_phase8_sections_in_docx(self, sample_docx, output_dir, paragraphs, format_issues, lang_results):
+        logic, critic, calibration = _make_phase8_fixtures()
+        path = generate_review_docx(
+            sample_docx, output_dir, "orig", paragraphs, format_issues, lang_results,
+            global_logic_result=logic,
+            strict_critic_result=critic,
+            risk_calibration_result=calibration,
+        )
+        doc = Document(path)
+        texts = [p.text for p in doc.paragraphs]
+        full_text = "\n".join(texts)
+        assert "结构逻辑与深度审查" in full_text
+        assert "全局逻辑审查" in full_text
+        assert "严格审稿人意见" in full_text
+        assert "风险校准摘要" in full_text
+
+    def test_no_phase8_when_none(self, sample_docx, output_dir, paragraphs, format_issues, lang_results):
+        path = generate_review_docx(
+            sample_docx, output_dir, "orig", paragraphs, format_issues, lang_results,
+        )
+        doc = Document(path)
+        texts = "\n".join(p.text for p in doc.paragraphs)
+        assert "结构逻辑与深度审查" not in texts
+
+
+class TestPhase8XlsxGenerator:
+    def test_phase8_sheet_created(self, output_dir, paragraphs, format_issues, lang_results):
+        logic, critic, calibration = _make_phase8_fixtures()
+        path = generate_review_table_xlsx(
+            output_dir, "orig", paragraphs, format_issues, lang_results,
+            global_logic_result=logic,
+            strict_critic_result=critic,
+            risk_calibration_result=calibration,
+        )
+        wb = load_workbook(path)
+        assert "逻辑审查与风险校准" in wb.sheetnames
+
+    def test_phase8_sheet_has_data(self, output_dir, paragraphs, format_issues, lang_results):
+        logic, critic, calibration = _make_phase8_fixtures()
+        path = generate_review_table_xlsx(
+            output_dir, "orig", paragraphs, format_issues, lang_results,
+            global_logic_result=logic,
+            strict_critic_result=critic,
+            risk_calibration_result=calibration,
+        )
+        wb = load_workbook(path)
+        ws = wb["逻辑审查与风险校准"]
+        assert ws.max_row > 1
+        sources = [ws.cell(row=r, column=1).value for r in range(2, ws.max_row + 1)]
+        assert "全局逻辑审查" in sources
+        assert "严格审稿人" in sources
+
+    def test_no_phase8_sheet_when_none(self, output_dir, paragraphs, format_issues, lang_results):
+        path = generate_review_table_xlsx(
+            output_dir, "orig", paragraphs, format_issues, lang_results,
+        )
+        wb = load_workbook(path)
+        assert len(wb.sheetnames) == 1
+
+
+class TestPhase8HtmlGenerator:
+    def test_phase8_sections_in_html(self, output_dir, paragraphs, format_issues, lang_results, stats):
+        logic, critic, calibration = _make_phase8_fixtures()
+        path = generate_html_report(
+            output_dir, "orig", paragraphs, format_issues, lang_results, stats,
+            global_logic_result=logic,
+            strict_critic_result=critic,
+            risk_calibration_result=calibration,
+        )
+        with open(path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "结构逻辑审查" in content
+        assert "严格审稿人意见" in content
+        assert "风险校准摘要" in content
+
+    def test_no_phase8_in_html_when_none(self, output_dir, paragraphs, format_issues, lang_results, stats):
+        path = generate_html_report(
+            output_dir, "orig", paragraphs, format_issues, lang_results, stats,
+        )
+        with open(path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "结构逻辑审查" not in content

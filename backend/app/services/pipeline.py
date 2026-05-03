@@ -1,19 +1,31 @@
 import re
 from pathlib import Path
 
+from app.core.config import settings
 from app.core.enums import ParagraphType, ReviewMode
 from app.schemas.document import ParsedParagraph
 from app.schemas.format import FormatIssue
+from app.schemas.logic import (
+    DocumentLogicContext,
+    GlobalLogicReviewResult,
+    RiskCalibrationResult,
+    StrictCriticResult,
+)
 from app.schemas.output import ReviewPipelineResult
 from app.schemas.review import LanguageReviewResult
 from app.schemas.task import ReviewConfig
 from app.services.document_parser import parse_docx
 from app.services.format_rule_engine import run_format_checks
+from app.services.global_logic_review_engine import run_global_logic_review
 from app.services.language_review_engine import run_language_review
+from app.services.outline_builder import build_outline
 from app.services.output.html_report_generator import generate_html_report
 from app.services.output.review_docx_generator import generate_review_docx
 from app.services.output.review_table_generator import generate_review_table_xlsx
 from app.services.paragraph_classifier import classify_paragraphs, decide_should_process
+from app.services.risk_calibrator import calibrate_risks
+from app.services.strict_critic_agent import run_strict_critic
+from app.services.summarizer import build_summaries
 
 
 def _make_safe_name(filename: str) -> str:
@@ -33,7 +45,7 @@ def run_review_pipeline(
         )
 
     output_dir = str(
-        Path("storage") / "outputs" / task_id
+        Path(settings.STORAGE_OUTPUTS_DIR) / task_id
     )
     Path(output_dir).mkdir(parents=True, exist_ok=True)
 
@@ -54,13 +66,28 @@ def run_review_pipeline(
             glossary=config.glossary,
         )
 
+    logic_context: DocumentLogicContext | None = None
+    global_logic_result: GlobalLogicReviewResult | None = None
+    strict_critic_result: StrictCriticResult | None = None
+    risk_calibration_result: RiskCalibrationResult | None = None
+
+    if config.review_mode == ReviewMode.COMBINED:
+        outline = build_outline(paragraphs)
+        logic_context = build_summaries(paragraphs, outline)
+        global_logic_result = run_global_logic_review(logic_context)
+        strict_critic_result = run_strict_critic(logic_context, global_logic_result)
+        risk_calibration_result = calibrate_risks(
+            global_logic_result.issues,
+            strict_critic_result.findings,
+        )
+
     safe_name = _make_safe_name(original_filename)
 
     processable = sum(1 for p in paragraphs if p.should_process)
     skipped = sum(1 for p in paragraphs if not p.should_process)
     need_revision = sum(1 for r in language_results if r.need_revision)
 
-    stats = {
+    stats: dict = {
         "total_paragraphs": len(paragraphs),
         "processable_paragraphs": processable,
         "skipped_paragraphs": skipped,
@@ -70,6 +97,16 @@ def run_review_pipeline(
         "output_files": [],
     }
 
+    if risk_calibration_result is not None:
+        stats["logic_issue_count"] = len(
+            risk_calibration_result.calibrated_issues
+        )
+        stats["strict_finding_count"] = len(
+            risk_calibration_result.calibrated_findings
+        )
+        stats["high_risk_count"] = risk_calibration_result.high_risk_count
+        stats["critical_risk_count"] = risk_calibration_result.critical_risk_count
+
     docx_path = generate_review_docx(
         original_file_path=file_path,
         output_dir=output_dir,
@@ -77,6 +114,9 @@ def run_review_pipeline(
         paragraphs=paragraphs,
         format_issues=format_issues,
         language_results=language_results,
+        global_logic_result=global_logic_result,
+        strict_critic_result=strict_critic_result,
+        risk_calibration_result=risk_calibration_result,
     )
     stats["output_files"].append(docx_path)
 
@@ -86,6 +126,9 @@ def run_review_pipeline(
         paragraphs=paragraphs,
         format_issues=format_issues,
         language_results=language_results,
+        global_logic_result=global_logic_result,
+        strict_critic_result=strict_critic_result,
+        risk_calibration_result=risk_calibration_result,
     )
     stats["output_files"].append(xlsx_path)
 
@@ -96,6 +139,9 @@ def run_review_pipeline(
         format_issues=format_issues,
         language_results=language_results,
         stats=stats,
+        global_logic_result=global_logic_result,
+        strict_critic_result=strict_critic_result,
+        risk_calibration_result=risk_calibration_result,
     )
     stats["output_files"].append(html_path)
 
@@ -108,4 +154,8 @@ def run_review_pipeline(
         language_results=language_results,
         output_dir=output_dir,
         stats=stats,
+        logic_context=logic_context,
+        global_logic_result=global_logic_result,
+        strict_critic_result=strict_critic_result,
+        risk_calibration_result=risk_calibration_result,
     )

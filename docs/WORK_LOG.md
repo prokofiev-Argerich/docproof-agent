@@ -8,6 +8,8 @@
 第 5 轮已完成并验收通过。
 第 6 轮 Phase 6A 已完成（上传 + 创建任务 + 查询状态）。
 第 6 轮 Phase 6B 已完成（Celery worker + 任务入队 + worker 测试）。
+第 6 轮 Phase 6C 已完成（DB persistence 实现与测试验证）。
+第 6 轮 Phase 6D 已完成（下载接口 + 安全校验 + 下载测试）。Phase 6 未整体完成，待最终验收。
 
 ## Phase 6A Completed
 - 实现 db/session.py：_build_engine 支持 SQLite（check_same_thread=False）和 PostgreSQL（pool_pre_ping=True）。
@@ -48,17 +50,65 @@
 - git diff --stat 只含 4 个修改文件 + 1 个新增文件。
 - 未改变任何数据契约。
 
-## Phase 6 Remaining
-第 6 轮尚未完成的内容：
-
-- GET /api/tasks/{task_id}/downloads：查询下载文件列表接口。
-- GET /api/files/download/{file_id}：下载结果文件接口。
+## Phase 6C Completed
+- app/workers/tasks.py 已实现 pipeline result DB persistence。
 - 持久化 paragraphs：将 pipeline 返回的 ParsedParagraph 写入 paragraphs 表。
 - 持久化 format_issues：将 pipeline 返回的 FormatIssue 写入 format_issues 表。
 - 持久化 review_results：将 pipeline 返回的 LanguageReviewResult 写入 review_results 表。
-- 下载安全校验：file_id 验证、路径遍历防护、Content-Type 设置。
-- 下载接口测试。
-- DB persistence 测试：验证 paragraphs/format_issues/review_results 记录正确写入。
+- 建立 paragraph_uid -> paragraph_id 关联。
+- 更新 documents 统计字段：paragraph_count、word_count、has_formula、has_table、has_image。
+- pipeline exception 时任务进入 FAILED，且不留下半完成 records。
+- persistence 过程中异常会 rollback，并进入 FAILED。
+- format_issue unknown paragraph_uid 允许 paragraph_id=None（graceful 降级）。
+- review_result unknown paragraph_uid 会 raise，并使任务 FAILED，避免静默丢失审校结果。
+- tests/test_celery_worker.py 已恢复并扩展为 3 个测试类、12 个 worker 测试：
+  - TestExecuteHappyPath（3 tests）：任务完成、output_files 创建、task stats 更新。
+  - TestExecuteFailures（3 tests）：task not found、document not found、pipeline exception。
+  - TestDBPersistence（6 tests）：paragraphs 持久化、format_issues 持久化、review_results 持久化、document stats 更新、unknown format_issue uid graceful、unknown review_result uid strict。
+- 后端完整测试通过：137 passed, 0 failed（第 1-5 轮 114 + 第 6A 轮 11 + 第 6C 轮 12）。
+- 未修改 schemas、enums、models、pipeline、CLAUDE.md、README.md。
+
+## Phase 6C Validation
+- `python -m pytest tests/test_celery_worker.py -q -vv --tb=short`：12 passed。
+- `python -m pytest tests -q`：137 passed。
+- 完整后端测试结果：137 passed, 0 failed。
+
+## Phase 6D Completed
+- 实现 GET /api/tasks/{task_id}/downloads：查询 task 的 output_files，返回文件列表。
+- 实现 GET /api/files/download/{file_id}：根据 file_id 下载结果文件。
+- 使用 Path.resolve() + relative_to() 做 storage/outputs 边界校验，不使用字符串 startswith。
+- 安全拒绝统一返回 404，不泄露路径信息。
+- task 不存在返回 404。
+- task 存在但无 output files 时返回 {"files": []}。
+- OutputFile 不存在返回 404。
+- DB 有记录但磁盘文件不存在返回 404。
+- 正常下载使用 FileResponse，根据扩展名设置 media_type（.docx/.xlsx/.html，fallback octet-stream）。
+- downloads.py 定义单个 router，包含两个端点，main.py 挂在 /api prefix 下。
+- outputs dir 来源：settings.STORAGE_OUTPUTS_DIR（config.py 已有配置，复用）。
+- 新增 8 个下载接口测试：
+  - test_task_downloads_not_found：task 不存在 → 404。
+  - test_task_downloads_empty：task 存在无文件 → {"files": []}。
+  - test_task_downloads_success：有 output files → 正确返回列表。
+  - test_download_file_not_found：file_id 不存在 → 404。
+  - test_download_file_disk_missing：DB 有记录磁盘无文件 → 404。
+  - test_download_file_success：正常下载 → 200 + 文件内容 + content-disposition。
+  - test_download_file_path_traversal：../ 路径穿越 → 404。
+  - test_download_file_outside_storage：storage/outputs 外路径 → 404。
+- Phase 6D 修改文件：
+  - backend/app/api/routes/downloads.py（重写，原为 TODO 注释）。
+  - backend/app/main.py（新增 downloads router 注册）。
+  - backend/tests/test_api_files_tasks.py（新增 outputs dir monkeypatch + 8 个测试）。
+- 未修改 schemas、enums、models、pipeline、workers/tasks.py、CLAUDE.md、README.md。
+
+## Phase 6D Validation
+- `python -m pytest tests/test_api_files_tasks.py -q -vv --tb=short`：19 passed。
+- `python -m pytest tests -q`：145 passed。
+- 完整后端测试结果：145 passed, 0 failed（第 1-5 轮 114 + 第 6A 轮 11 + 第 6C 轮 12 + 第 6D 轮 8）。
+
+## Phase 6 Remaining
+第 6 轮尚未完成的内容：
+
+- Phase 6 完整验收。
 
 ## Phase 1 Completed
 - 创建完整项目骨架。

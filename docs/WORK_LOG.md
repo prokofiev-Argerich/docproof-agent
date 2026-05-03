@@ -10,6 +10,7 @@
 第 6 轮 Phase 6B 已完成（Celery worker + 任务入队 + worker 测试）。
 第 6 轮 Phase 6C 已完成（DB persistence 实现与测试验证）。
 第 6 轮 Phase 6D 已完成（下载接口 + 安全校验 + 下载测试）。Phase 6 未整体完成，待最终验收。
+第 7 轮已完成并验收通过。
 
 ## Phase 6A Completed
 - 实现 db/session.py：_build_engine 支持 SQLite（check_same_thread=False）和 PostgreSQL（pool_pre_ping=True）。
@@ -109,6 +110,51 @@
 第 6 轮尚未完成的内容：
 
 - Phase 6 完整验收。
+
+## Phase 7 Completed
+- 实现前端首页 `/`：
+  - 上传 `.docx`
+  - 上传成功后展示审校配置
+  - 创建任务后跳转任务进度页
+- 实现 `FileUpload` 组件：
+  - 文件选择 / 拖拽上传
+  - `.docx` 客户端校验
+  - loading 和错误提示
+- 实现 `ReviewConfigForm`：
+  - review_mode
+  - review_strength
+  - MVP 固定 split_mode=paragraph、formula_mode=skip、output_mode=appendix
+- 实现任务进度页 `/tasks/[taskId]`：
+  - 轮询任务状态
+  - 进度条
+  - completed / partial_completed 后跳转结果页
+  - failed / cancelled 时显示错误
+- 实现结果页 `/tasks/[taskId]/result`：
+  - 查询下载文件
+  - 展示 review_docx / review_table / report
+  - 生成下载链接
+- 实现前端 API 封装：
+  - uploadFile
+  - createTask
+  - getTaskStatus
+  - getDownloads
+  - getDownloadUrl
+- 实现前端类型定义和状态中文映射
+- 在 `backend/app/main.py` 添加最小 CORS 支持：
+  - http://localhost:3000
+  - http://127.0.0.1:3000
+- 未新增 npm 依赖
+- 未修改 schemas / enums / models / pipeline / worker
+- 未实现登录、复杂审稿 UI、Word 插件、结构逻辑审查或严格审稿人模式
+
+## Phase 7 Validation
+- frontend `npm run build` 通过
+- build 生成路由：
+  - `/`
+  - `/tasks/[taskId]`
+  - `/tasks/[taskId]/result`
+- backend pytest 结果：`145 passed, 126 warnings`
+- warnings 均为既有 `datetime.utcnow()` 弃用警告，非本轮引入
 
 ## Phase 1 Completed
 - 创建完整项目骨架。

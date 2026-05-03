@@ -18,6 +18,12 @@ class Settings(BaseSettings):
     STORAGE_OUTPUTS_DIR: str = str(Path(__file__).resolve().parents[3] / "storage" / "outputs")
 
     LLM_MOCK_MODE: bool = True
+    LLM_PROVIDER: str = "mock"
+    LLM_API_KEY: str | None = None
+    LLM_BASE_URL: str | None = None
+    LLM_MODEL: str = "gpt-4o-mini"
+    LLM_TIMEOUT_SECONDS: int = 60
+    LLM_MAX_RETRIES: int = 2
 
 
 settings = Settings()

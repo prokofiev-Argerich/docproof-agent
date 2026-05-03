@@ -1,12 +1,29 @@
-import os
-
+from app.core.config import settings
 from app.services.llm.base import LLMClient
 from app.services.llm.mock_client import MockLLMClient
+from app.services.llm.openai_client import OpenAICompatibleClient
 
 
 def get_llm_client() -> LLMClient:
-    mock_flag = os.environ.get("LLM_MOCK_MODE", "true").lower()
-    if mock_flag in ("true", "1", "yes"):
+    if settings.LLM_MOCK_MODE:
         return MockLLMClient()
-    # TODO: 后续实现真实 LLM 客户端后在此分发
-    return MockLLMClient()
+
+    if settings.LLM_PROVIDER == "mock":
+        return MockLLMClient()
+
+    if settings.LLM_PROVIDER == "openai_compatible":
+        if not settings.LLM_API_KEY:
+            raise ValueError(
+                "LLM_API_KEY is required when LLM_MOCK_MODE=false and "
+                f"LLM_PROVIDER={settings.LLM_PROVIDER!r}. "
+                "Please set LLM_API_KEY in your environment or .env file."
+            )
+        return OpenAICompatibleClient(
+            api_key=settings.LLM_API_KEY,
+            base_url=settings.LLM_BASE_URL,
+            model=settings.LLM_MODEL,
+            timeout=settings.LLM_TIMEOUT_SECONDS,
+            max_retries=settings.LLM_MAX_RETRIES,
+        )
+
+    raise ValueError(f"Unknown LLM provider: {settings.LLM_PROVIDER!r}")

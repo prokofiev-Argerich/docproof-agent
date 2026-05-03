@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+from app.core.enums import RiskLevel
+
 
 class HeadingNode(BaseModel):
     paragraph_uid: str
@@ -48,3 +50,20 @@ class DocumentLogicContext(BaseModel):
     section_summaries: list[SectionSummary] = Field(default_factory=list)
     chapter_summaries: list[ChapterSummary] = Field(default_factory=list)
     document_summary: str = ""
+
+
+class LogicIssue(BaseModel):
+    issue_type: str
+    title: str
+    description: str
+    evidence: list[str] = Field(default_factory=list)
+    suggestion: str
+    severity: RiskLevel = RiskLevel.MEDIUM
+    related_heading_uid: str | None = None
+    related_paragraph_uids: list[str] = Field(default_factory=list)
+
+
+class GlobalLogicReviewResult(BaseModel):
+    status: str = "success"
+    issues: list[LogicIssue] = Field(default_factory=list)
+    summary: str = ""

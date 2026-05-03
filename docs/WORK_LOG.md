@@ -149,15 +149,40 @@
 - 后端全量测试通过：`234 passed, 0 failed`。
 
 
+## Phase 8D Completed
+
+- 将 Phase 8A / 8B / 8C 接入主 pipeline。
+- `ReviewPipelineResult` 新增 Phase 8 可选字段：
+  - `logic_context`
+  - `global_logic_result`
+  - `strict_critic_result`
+  - `risk_calibration_result`
+- Phase 8 逻辑仅在 `ReviewMode.COMBINED` 下执行。
+- `FORMAT_ONLY` 和 `LANGUAGE_ONLY` 不执行 Phase 8 逻辑。
+- `STRICT_REVIEWER` 仍保持 `NotImplementedError`。
+- HTML report 新增：
+  - 结构逻辑审查
+  - 严格审稿人意见
+  - 风险校准摘要
+- Review DOCX 附录新增“结构逻辑与深度审查”。
+- Review XLSX 新增“逻辑审查与风险校准”工作表。
+- 修复 output path 不一致导致下载 404 的问题：
+  - pipeline 改为使用 `settings.STORAGE_OUTPUTS_DIR`
+  - output generator、OutputFile.file_path、downloads.py 安全校验路径保持一致
+
+## Phase 8D Validation
+
+- 后端全量测试通过。
+- 前端 production build 通过。
+- 手动 E2E 验证：
+  - 上传 `.docx`
+  - 创建 combined 审校任务
+  - 等待任务完成
+  - 下载 docx / xlsx / html
+  - 检查 Phase 8 内容进入输出文件
 
 
-## Phase 8 Remaining
 
-- Phase 8D：将 Phase 8A / 8B / 8C 接入 pipeline。
-- Phase 8D：将结构逻辑审查、严格审稿人结果、风险校准结果写入最终输出。
-- Phase 8D：更新 HTML report / review table / review docx，如需要。
-- Phase 8D：补充 pipeline 和 output generator 测试。
-- Phase 8 Final Validation：全量测试 + 手动 E2E + README / WORK_LOG 更新。
 
 # Historical Phase Archive
 ## Phase 6A Completed

@@ -1,0 +1,50 @@
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+
+class HeadingNode(BaseModel):
+    paragraph_uid: str
+    paragraph_index: int
+    text: str
+    level: int
+    style_name: str | None = None
+    children: list[HeadingNode] = Field(default_factory=list)
+    body_paragraph_uids: list[str] = Field(default_factory=list)
+
+
+class DocumentOutline(BaseModel):
+    roots: list[HeadingNode] = Field(default_factory=list)
+    heading_count: int = 0
+    max_depth: int = 0
+
+
+class ParagraphSummaryItem(BaseModel):
+    paragraph_uid: str
+    summary: str
+    word_count: int = 0
+
+
+class SectionSummary(BaseModel):
+    heading_uid: str
+    heading_text: str
+    level: int
+    summary: str
+    paragraph_count: int = 0
+    key_claims: list[str] = Field(default_factory=list)
+
+
+class ChapterSummary(BaseModel):
+    heading_uid: str
+    heading_text: str
+    summary: str
+    section_count: int = 0
+    key_claims: list[str] = Field(default_factory=list)
+
+
+class DocumentLogicContext(BaseModel):
+    outline: DocumentOutline = Field(default_factory=DocumentOutline)
+    paragraph_summaries: list[ParagraphSummaryItem] = Field(default_factory=list)
+    section_summaries: list[SectionSummary] = Field(default_factory=list)
+    chapter_summaries: list[ChapterSummary] = Field(default_factory=list)
+    document_summary: str = ""

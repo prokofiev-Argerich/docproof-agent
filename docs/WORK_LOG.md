@@ -11,7 +11,59 @@
 第 6 轮 Phase 6C 已完成（DB persistence 实现与测试验证）。
 第 6 轮 Phase 6D 已完成（下载接口 + 安全校验 + 下载测试）。Phase 6 未整体完成，待最终验收。
 第 7 轮已完成并验收通过。
+第 8 轮 Phase 8A 已完成（Logic Schema + Outline Builder + Summarizer）。Phase 8 未整体完成。
 
+## Next Phase
+
+- Phase 8B：实现 `global_logic_review_engine`，基于 outline 和 summaries 检查全文结构逻辑问题。
+- Phase 8C：实现 `strict_critic_agent` 和 `risk_calibrator`。
+- Phase 8D：在前置能力稳定后，再接入 pipeline / output / API / frontend。
+
+
+## Phase 8A Completed
+
+- 新增 `backend/app/schemas/logic.py`，定义 Phase 8 结构逻辑相关数据模型：
+  - `HeadingNode`
+  - `DocumentOutline`
+  - `ParagraphSummaryItem`
+  - `SectionSummary`
+  - `ChapterSummary`
+  - `DocumentLogicContext`
+- 新增 `backend/app/services/outline_builder.py`：
+  - 实现 `build_outline()`
+  - 从 `ParsedParagraph` 列表构建标题树
+  - 支持英文 `Heading` 和中文 `标题` 样式识别
+  - 回填 `ParsedParagraph.chapter_title` 和 `ParsedParagraph.section_title`
+  - 不修改 `paragraph_type`、`should_process`、`skip_reason`
+- 新增 `backend/app/services/summarizer.py`：
+  - 实现 `build_summaries()`
+  - 生成段落、小节、章节、全文四级摘要
+  - 只摘要 `paragraph_type=BODY` 且 `should_process=True` 的正文段落
+  - 不处理 formula、reference、code、empty、figure_caption、table_caption
+- 新增 Logic LLM mock 基础设施：
+  - `backend/app/services/llm/logic_base.py`
+  - `backend/app/services/llm/mock_logic_client.py`
+  - `backend/app/services/llm/logic_factory.py`
+- 新增测试：
+  - `backend/tests/test_outline_builder.py`
+  - `backend/tests/test_mock_logic_client.py`
+  - `backend/tests/test_summarizer.py`
+- Phase 8A 只新增文件，没有修改已有业务文件。
+- 未接入 pipeline。
+- 未修改 output generators。
+- 未修改 API、Worker、DB、Frontend。
+- 未修改既有 schemas、enums、pipeline contract。
+- 未改变 appendix 输出策略。
+
+## Phase 8A Validation
+
+- `py_compile` 通过：Phase 8A 新增 6 个源文件全部通过。
+- 新增测试 40 个：
+  - outline builder 测试 21 个
+  - mock logic client 测试 11 个
+  - summarizer 测试 8 个
+- 全量后端测试通过：`185 passed, 0 failed`。
+# Historical Phase Archive
 ## Phase 6A Completed
 - 实现 db/session.py：_build_engine 支持 SQLite（check_same_thread=False）和 PostgreSQL（pool_pre_ping=True）。
 - 实现 get_db dependency（已有，本轮增加 Session 类型注解）。
@@ -294,8 +346,7 @@
 - import 路径统一使用 from app.xxx import ...
 - 未改变任何数据契约。
 
-## Next Phase
-第 6 轮：API + 数据库 + Celery。
+
 
 ## Phase 6 Goals
 第 6 轮目标：

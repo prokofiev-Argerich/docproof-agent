@@ -67,3 +67,31 @@ class GlobalLogicReviewResult(BaseModel):
     status: str = "success"
     issues: list[LogicIssue] = Field(default_factory=list)
     summary: str = ""
+
+
+class StrictCriticFinding(BaseModel):
+    finding_type: str
+    title: str
+    critique: str
+    evidence: list[str] = Field(default_factory=list)
+    recommendation: str
+    severity: RiskLevel = RiskLevel.MEDIUM
+    confidence: float = 0.7
+    related_issue_types: list[str] = Field(default_factory=list)
+    related_heading_uid: str | None = None
+    related_paragraph_uids: list[str] = Field(default_factory=list)
+
+
+class StrictCriticResult(BaseModel):
+    status: str = "success"
+    findings: list[StrictCriticFinding] = Field(default_factory=list)
+    summary: str = ""
+
+
+class RiskCalibrationResult(BaseModel):
+    status: str = "success"
+    calibrated_issues: list[LogicIssue] = Field(default_factory=list)
+    calibrated_findings: list[StrictCriticFinding] = Field(default_factory=list)
+    high_risk_count: int = 0
+    critical_risk_count: int = 0
+    summary: str = ""

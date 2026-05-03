@@ -12,6 +12,10 @@
 第 6 轮 Phase 6D 已完成（下载接口 + 安全校验 + 下载测试）。Phase 6 未整体完成，待最终验收。
 第 7 轮已完成并验收通过。
 第 8 轮 Phase 8A 已完成（Logic Schema + Outline Builder + Summarizer）。Phase 8 未整体完成。
+第 8 轮 Phase 8B 已完成（Global Logic Review Engine）。Phase 8 未整体完成。
+第 8 轮 Phase 8C 已完成（Strict Critic + Risk Calibrator）。Phase 8 未整体完成。
+
+
 
 ## Next Phase
 
@@ -63,6 +67,98 @@
   - mock logic client 测试 11 个
   - summarizer 测试 8 个
 - 全量后端测试通过：`185 passed, 0 failed`。
+
+
+## Phase 8B Completed
+
+- 新增 `backend/app/services/global_logic_review_engine.py`：
+  - 实现 standalone 全局结构逻辑审查引擎；
+  - 输入 `DocumentLogicContext`；
+  - 输出 `GlobalLogicReviewResult`；
+  - 本阶段不接入 pipeline；
+  - 本阶段不修改 output generators、API、Worker、DB、Frontend。
+- 扩展 `backend/app/schemas/logic.py`：
+  - 新增 `LogicIssue`；
+  - 新增 `GlobalLogicReviewResult`；
+  - 复用已有 `RiskLevel`；
+  - 不修改 Phase 8A 已有模型字段语义。
+- 新增 `backend/tests/test_global_logic_review_engine.py`：
+  - 覆盖 empty context；
+  - missing outline；
+  - weak structure；
+  - missing abstract / introduction / conclusion；
+  - missing method section；
+  - missing evidence section；
+  - overstrong conclusion；
+  - heading content mismatch；
+  - healthy structure；
+  - 多 issue 组合；
+  - list default factory 行为。
+- Phase 8B 仅实现 rule-based / mock-style standalone engine。
+- 未修改 pipeline。
+- 未修改 output generators。
+- 未修改 enums。
+- 未修改 API、Worker、DB、Frontend。
+- 未修改 CLAUDE.md。
+
+## Phase 8B Validation
+
+- `py_compile` 通过：
+  - `backend/app/schemas/logic.py`
+  - `backend/app/services/global_logic_review_engine.py`
+- `pytest tests/test_global_logic_review_engine.py`：`15 passed`
+- 后端全量测试：`200 passed, 0 failed`
+- 无新增 warning。
+
+## Phase 8C Completed
+
+- 新增 `backend/app/services/strict_critic_agent.py`：
+  - 实现 rule-based 严格审稿人检查；
+  - 重点检查证据不足、结论过强、方法细节不足、章节逻辑断裂、高风险问题放大等；
+  - 不接真实 LLM；
+  - 不接 pipeline；
+  - 不修改输出生成器。
+- 新增 `backend/app/services/risk_calibrator.py`：
+  - 实现风险校准；
+  - 支持高置信度问题升级；
+  - 支持低置信度问题限制；
+  - 避免盲目把所有问题升为 HIGH。
+- 扩展 `backend/app/schemas/logic.py`：
+  - 新增 `StrictCriticFinding`
+  - 新增 `StrictCriticResult`
+  - 新增 `RiskCalibrationResult`
+- 新增测试：
+  - `backend/tests/test_strict_critic_agent.py`
+  - `backend/tests/test_risk_calibrator.py`
+- Phase 8C 仅新增 standalone 严格审稿人和风险校准能力。
+- 未修改 pipeline。
+- 未修改 output generators。
+- 未修改 API、Worker、DB、Frontend。
+- 未修改 enums。
+- 未修改 CLAUDE.md。
+
+## Phase 8C Validation
+
+- `py_compile` 通过：
+  - `backend/app/schemas/logic.py`
+  - `backend/app/services/strict_critic_agent.py`
+  - `backend/app/services/risk_calibrator.py`
+- 新增测试 34 个：
+  - strict critic 测试 17 个
+  - risk calibrator 测试 17 个
+- 后端全量测试通过：`234 passed, 0 failed`。
+
+
+
+
+## Phase 8 Remaining
+
+- Phase 8D：将 Phase 8A / 8B / 8C 接入 pipeline。
+- Phase 8D：将结构逻辑审查、严格审稿人结果、风险校准结果写入最终输出。
+- Phase 8D：更新 HTML report / review table / review docx，如需要。
+- Phase 8D：补充 pipeline 和 output generator 测试。
+- Phase 8 Final Validation：全量测试 + 手动 E2E + README / WORK_LOG 更新。
+
 # Historical Phase Archive
 ## Phase 6A Completed
 - 实现 db/session.py：_build_engine 支持 SQLite（check_same_thread=False）和 PostgreSQL（pool_pre_ping=True）。

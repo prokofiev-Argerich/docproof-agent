@@ -38,3 +38,8 @@ storage/outputs/*
 
 # Claude Code local state
 .claude/
+
+# Local reference files (not for distribution)
+CLAUDE.md
+structure.md
+speaker.md

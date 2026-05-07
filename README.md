@@ -10,7 +10,7 @@ DocProof Agent 是一个面向 `.docx` 长篇学术论文 / 报告的智能预�
 → Celery worker 执行 pipeline
 → 解析段落与保护公式
 → 格式检查
-→ mock LLM 语言审校
+→ mock / 真实 LLM 语言审校
 → 结构逻辑审查 / 严格审稿人规则检查 / 风险校准
 → 生成 docx / xlsx / html 结果
 → 前端下载
@@ -38,7 +38,7 @@ DocProof Agent 是一个面向 `.docx` 长篇学术论文 / 报告的智能预�
   - 代码 / 符号密集段
 - 公式段保护，默认跳过语言审校
 - 基于 `academic_cn` 模板的格式检查
-- mock LLM 学术语言审校
+- 学术语言审校（mock 模式默认开启，可切换到 OpenAI 兼容真实 API）
 - 结构逻辑审查：
   - 大纲构建
   - 章节摘要
@@ -50,29 +50,33 @@ DocProof Agent 是一个面向 `.docx` 长篇学术论文 / 报告的智能预�
   - PostgreSQL
   - Redis
   - Celery worker
+  - 任务暂停 / 恢复 / 取消（cooperative）
 - 前端 MVP：
   - 上传页
   - 审校配置
-  - 任务进度页
+  - 任务进度页（每 3 秒轮询、支持暂停 / 继续 / 取消）
   - 结果下载页
 - 输出文件：
   - `{safe_original_name}_AI_review.docx`
   - `{safe_original_name}_AI_review_table.xlsx`
   - `{safe_original_name}_AI_report.html`
 
-### 当前仍为 mock / rule-based 的部分
+### LLM 当前接入情况
 
-当前版本还没有接入真实大模型 API。
+语言审校层默认走 mock，但已实现可切换到真实大模型 API：
 
-现阶段使用：
+- `MockLLMClient`：默认开启，不调用任何外部 API
+- `OpenAICompatibleClient`：OpenAI 兼容协议客户端，已接入 LLM Factory，可对接 OpenAI / DeepSeek / Moonshot / 通义千问 / 本地 vLLM 等任何 OpenAI 兼容端点
+- 通过环境变量 `LLM_MOCK_MODE` 与 `LLM_PROVIDER` 切换，详见第 5.0 节
 
-- `MockLLMClient`：模拟语言审校
-- `MockLogicLLMClient`：模拟结构摘要
+结构逻辑层仍为 mock + rule-based：
+
+- `MockLogicLLMClient`：模拟章节摘要
 - rule-based `global_logic_review_engine`
 - rule-based `strict_critic_agent`
 - rule-based `risk_calibrator`
 
-后续可接入 OpenAI、Claude、DeepSeek、通义千问或本地模型，但 mock 模式应始终保留。
+mock 模式应始终保留。
 
 ---
 
@@ -82,11 +86,12 @@ DocProof Agent 是一个面向 `.docx` 长篇学术论文 / 报告的智能预�
 
 - Python 3.11+
 - FastAPI
-- Pydantic
+- Pydantic / Pydantic Settings
 - SQLAlchemy
 - PostgreSQL
 - Redis
 - Celery
+- OpenAI SDK（OpenAI 兼容协议客户端，可对接多家服务）
 
 ### 文档处理
 
@@ -113,8 +118,9 @@ DocProof Agent 是一个面向 `.docx` 长篇学术论文 / 报告的智能预�
 docproof-agent/
   CLAUDE.md
   README.md
+  structure.md            # 文件树参考
   docker-compose.yml
-  .env.example
+  .env.example            # 环境变量模板（复制为 backend/.env 使用）
 
   docs/
     PRD.md
@@ -132,28 +138,40 @@ docproof-agent/
   backend/
     app/
       main.py
-      core/
-      api/
-      db/
-      schemas/
+      core/                 # config, enums, logging, exceptions
+      api/routes/           # health, files, tasks, downloads
+      db/                   # base, session, models
+      schemas/              # 含 logic.py（Phase 8 schemas）
       services/
-      workers/
+        llm/                # base, mock_client, openai_client, factory
+                            # logic_base, mock_logic_client, logic_factory
+        output/             # docx / xlsx / html generators
+        pipeline.py
+        outline_builder.py
+        summarizer.py
+        global_logic_review_engine.py
+        strict_critic_agent.py
+        risk_calibrator.py
+        ...
+      workers/              # celery_app, tasks
       utils/
-      config/
+      config/style_templates/academic_cn.json
     tests/
+    test_llm_connection.py  # 真实 LLM 连通性脚本
     requirements.txt
     Dockerfile
 
   frontend/
-    app/
-    components/
-    lib/
-    types/
+    app/                    # Next.js App Router
+    components/             # FileUpload / ReviewConfigForm /
+                            # TaskProgress / ResultTabs / DownloadPanel
+    lib/api.ts
+    types/api.ts
     package.json
     Dockerfile
 ```
 
-完整工程约束以 `CLAUDE.md` 为最高优先级。
+> 完整工程约束以 `CLAUDE.md` 为最高优先级，详细文件树见 `structure.md`。环境变量模板见根目录的 `.env.example`,复制到 `backend/.env` 即可使用。
 
 ---
 
@@ -180,6 +198,56 @@ docproof-agent/
 ## 5. 首次启动
 
 以下命令默认在 Windows PowerShell 中执行。
+
+### 5.0 配置环境变量
+
+将根目录的 `.env.example` 复制到 `backend/.env`，mock 模式可直接使用无需修改：
+
+```powershell
+copy .env.example backend\.env
+```
+
+文件内容如下：
+APP_NAME=DocProof Agent
+APP_VERSION=0.1.0
+DEBUG=true
+
+DATABASE_URL=postgresql://docproof:docproof@localhost:5432/docproof
+REDIS_URL=redis://localhost:6379/0
+
+# LLM 配置（默认 mock，不会调用任何外部 API）
+LLM_MOCK_MODE=true
+LLM_PROVIDER=mock
+LLM_API_KEY=
+LLM_BASE_URL=
+LLM_MODEL=gpt-4o-mini
+LLM_TIMEOUT_SECONDS=60
+LLM_MAX_RETRIES=2
+```
+
+如需切换到真实 LLM，把上面 LLM 段改成：
+
+```dotenv
+LLM_MOCK_MODE=false
+LLM_PROVIDER=openai_compatible
+LLM_API_KEY=sk-xxxxxxxx
+LLM_BASE_URL=https://api.openai.com/v1
+LLM_MODEL=gpt-4o-mini
+```
+
+`LLM_PROVIDER=openai_compatible` 兼容所有 OpenAI 协议端点，常见 `LLM_BASE_URL` 例：
+
+| 服务 | base_url 示例 |
+|------|---------------|
+| OpenAI | `https://api.openai.com/v1` |
+| DeepSeek | `https://api.deepseek.com/v1` |
+| Moonshot | `https://api.moonshot.cn/v1` |
+| 通义千问（DashScope 兼容模式） | `https://dashscope.aliyuncs.com/compatible-mode/v1` |
+| 本地 vLLM / Ollama | 自定义 |
+
+切换后建议先跑连通性测试（详见 5.4）。
+
+---
 
 ### 5.1 启动 PostgreSQL 和 Redis
 
@@ -245,10 +313,10 @@ python -m pip install redis
 python -c "import redis; print(redis.__version__)"
 ```
 
-`backend/requirements.txt` 中应包含：
+`backend/requirements.txt` 中已包含：
 
 ```text
-redis>=5.0.0
+redis==5.1.1
 ```
 
 ---
@@ -281,6 +349,26 @@ relation "documents" does not exist
 ```
 
 说明数据库表还没有初始化，请先执行本步骤。
+
+---
+
+### 5.4 (可选) 真实 LLM 连通性测试
+
+如果在 5.0 节将 `LLM_MOCK_MODE` 设为 `false` 接入了真实 API，可以先跑一段简短测试再启动整套服务：
+
+```powershell
+cd "D:\Pycharm Project\docproof-agent\backend"
+python test_llm_connection.py
+```
+
+脚本会：
+
+- 打印当前 `LLM_*` 配置（API key 仅显示前几位）
+- 通过 LLM Factory 拿到客户端类型
+- 用一段简短中文向真实 LLM 发起一次审校请求
+- 打印结果或错误码，并提示常见排查方向（401 / 400 / 404 / 超时）
+
+mock 模式下也可运行，会打印 `MockLLMClient`，便于验证 Factory 流程没问题。
 
 ---
 
@@ -373,7 +461,12 @@ http://localhost:3000
    - `standard`
    - `strict`
 5. 点击开始审校。
-6. 进入任务进度页。
+6. 进入任务进度页：
+   - 进度条每 3 秒自动刷新
+   - 在解析 / 格式检查 / 语言审校阶段可点击 **暂停**
+   - 暂停后按钮变成 **继续**
+   - 任意未结束阶段都可 **取消**
+   - 暂停 / 取消会在当前段落处理完成后生效（cooperative cancel）
 7. 等待任务完成。
 8. 下载结果文件：
    - Word 审校文件
@@ -403,7 +496,7 @@ storage/outputs/{task_id}/
 - 复制原始 docx
 - 原文完整保留
 - 文档末尾追加“AI 审校建议附录”
-- Phase 8 已接入后，附录末尾还会追加“结构逻辑与深度审查”
+- 在 `combined` 模式下，附录末尾还会追加“结构逻辑与深度审查”
 - 不使用 Word comments
 - 不使用 Track Changes
 - 不修改原始文件
@@ -419,7 +512,7 @@ storage/outputs/{task_id}/
 内容：
 
 - 主 sheet：逐段审校对照表
-- Phase 8 已接入后，会新增 sheet：
+- 在 `combined` 模式下，会新增 sheet：
   - `逻辑审查与风险校准`
 
 ### HTML 输出
@@ -435,7 +528,7 @@ storage/outputs/{task_id}/
 - 文档统计
 - 格式问题统计
 - 高风险 / 需修改段落
-- Phase 8 已接入后，包含：
+- 在 `combined` 模式下，包含：
   - 结构逻辑审查
   - 严格审稿人意见
   - 风险校准摘要
@@ -448,29 +541,32 @@ storage/outputs/{task_id}/
 
 只执行格式检查。
 
-不执行语言审校，也不执行 Phase 8 结构逻辑审查。
+不执行语言审校，也不执行结构逻辑审查（Phase 8）。
 
 ### `language_only`
 
 只执行语言审校。
 
-不执行格式检查，也不执行 Phase 8 结构逻辑审查。
+不执行格式检查，也不执行结构逻辑审查（Phase 8）。
 
 ### `combined`
 
-执行：
+依次执行：
 
 - 格式检查
 - 语言审校
-- Phase 8 结构逻辑审查
-- 严格审稿人规则检查
-- 风险校准
+- 大纲构建（outline_builder）
+- 章节摘要（summarizer）
+- 全局逻辑审查（global_logic_review_engine）
+- 严格审稿人规则检查（strict_critic_agent）
+- 风险校准（risk_calibrator）
 
 ### `strict_reviewer`
 
-当前仍保留为枚举和接口占位。
+仍保留为枚举与接口占位。
 
-本版本中仍会返回 `NotImplementedError`，尚未作为独立审校模式启用。
+调用该模式时 pipeline 会抛出 `NotImplementedError`，
+对应 API 未来会返回 `501 Not Implemented`，尚未作为独立审校模式启用。
 
 ---
 
@@ -488,6 +584,15 @@ python -m pytest tests -q
 ```powershell
 python -m pytest tests/test_pipeline.py tests/test_output_generators.py -q -vv --tb=short
 ```
+
+### 真实 LLM 连通性测试
+
+```powershell
+cd "D:\Pycharm Project\docproof-agent\backend"
+python test_llm_connection.py
+```
+
+详见 5.4 节。
 
 ### 前端构建
 
@@ -510,17 +615,19 @@ npm.cmd run build
 5. 启动 frontend
 6. 上传 .docx
 7. 创建 combined 审校任务
-8. 等待任务 completed
-9. 下载 docx / xlsx / html
-10. 打开 HTML，确认有：
+8. 在任务进度页测试：暂停 → 继续 → 取消（任选其一）
+9. 重新创建一个任务，等待 completed
+10. 下载 docx / xlsx / html
+11. 打开 HTML，确认有：
     - 结构逻辑审查
     - 严格审稿人意见
     - 风险校准摘要
-11. 打开 DOCX，确认附录末尾有：
+12. 打开 DOCX，确认附录末尾有：
     - 结构逻辑与深度审查
-12. 打开 XLSX，确认有：
+13. 打开 XLSX，确认有：
     - 逻辑审查与风险校准 sheet
-13. 确认原始 docx 没有被修改
+14. 确认原始 docx 没有被修改
+15. (可选) 切换到真实 LLM，重复 7~14
 ```
 
 ---
@@ -590,11 +697,7 @@ cd "D:\Pycharm Project\docproof-agent\backend"
 python -m pip install redis
 ```
 
-并确保 `requirements.txt` 中包含：
-
-```text
-redis>=5.0.0
-```
+并确保 `requirements.txt` 中包含 `redis==5.1.1`（语义上 ≥5.0.0）。
 
 ---
 
@@ -644,13 +747,14 @@ settings.STORAGE_OUTPUTS_DIR
 - Phase 4：语言审校 mock
 - Phase 5：统一 pipeline + 输出文件
 - Phase 6：API + DB + Celery
-- Phase 7：前端 MVP
+- Phase 7：前端 MVP（含任务暂停 / 恢复 / 取消）
 - Phase 8A：outline builder + summarizer
 - Phase 8B：global logic review engine
 - Phase 8C：strict critic + risk calibrator
 - Phase 8D：接入 pipeline + 输出文件
+- Phase 9A：OpenAI 兼容 LLM 客户端 + Factory + `.env` 切换 + 连通性测试脚本
 
-当前版本已经具备完整 MVP 主流程。
+当前版本已经具备完整 MVP 主流程，并支持切换到真实 LLM。
 
 ---
 
@@ -658,12 +762,17 @@ settings.STORAGE_OUTPUTS_DIR
 
 建议后续阶段：
 
-### Phase 9：真实 LLM 接入
+### Phase 9B：LLM 健壮性强化
 
-- 接入 OpenAI / Claude / DeepSeek / 通义千问之一
-- 保留 mock 模式
-- 增加 API key 配置
-- 增加超时、重试、JSON 校验、失败兜底
+- 增加 JSON Schema 严格校验和失败兜底
+- 配置化的超时 / 重试 / 速率限制
+- 多 provider 抽象（Anthropic 原生协议、Gemini 等非 OpenAI 协议）
+- token 用量统计 / 成本日志
+
+### Phase 9C：结构逻辑层接入真实 LLM
+
+- 把 `summarizer` 中的 `MockLogicLLMClient` 切换到真实模型
+- 评估 `global_logic_review_engine` / `strict_critic_agent` 由 rule-based 升级为 LLM 辅助的可行性
 
 ### Phase 10：数据库迁移
 

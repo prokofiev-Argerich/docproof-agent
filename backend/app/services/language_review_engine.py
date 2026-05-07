@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 from app.core.enums import ParagraphType, ReviewStrength, RiskLevel
 from app.schemas.document import ParsedParagraph
 from app.schemas.review import LanguageReviewInput, LanguageReviewResult
@@ -11,6 +13,8 @@ def run_language_review(
     review_strength: ReviewStrength = ReviewStrength.STANDARD,
     glossary: list[str] | None = None,
     client: LLMClient | None = None,
+    progress_callback: Callable[[int, int, int, int], None] | None = None,
+    control_callback: Callable[[], None] | None = None,
 ) -> list[LanguageReviewResult]:
     if client is None:
         client = get_llm_client()
@@ -18,11 +22,23 @@ def run_language_review(
     if glossary is None:
         glossary = []
 
+    body_paragraphs = [
+        p for p in paragraphs
+        if p.paragraph_type == ParagraphType.BODY and p.should_process
+    ]
+    total_chars = sum(len(p.text or "") for p in body_paragraphs)
+    total_paragraphs = len(body_paragraphs)
+    processed_chars = 0
+    processed_paragraphs = 0
+
     results: list[LanguageReviewResult] = []
 
     for i, para in enumerate(paragraphs):
         if para.paragraph_type != ParagraphType.BODY or not para.should_process:
             continue
+
+        if control_callback:
+            control_callback()
 
         prev_text = None
         for j in range(i - 1, -1, -1):
@@ -60,5 +76,10 @@ def run_language_review(
             )
 
         results.append(result)
+
+        processed_chars += len(para.text or "")
+        processed_paragraphs += 1
+        if progress_callback:
+            progress_callback(processed_chars, total_chars, processed_paragraphs, total_paragraphs)
 
     return results

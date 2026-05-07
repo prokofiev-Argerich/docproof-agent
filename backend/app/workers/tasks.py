@@ -1,9 +1,11 @@
 import os
+import time
 from datetime import datetime
 from pathlib import Path
 
 from app.workers.celery_app import celery_app
 from app.core.enums import TaskStatus
+from app.core.exceptions import TaskCancelled
 from app.db.models import (
     Document,
     FormatIssueRecord,
@@ -47,6 +49,28 @@ def _execute(db, task_id: str) -> dict:
     if not task:
         return {"status": "error", "detail": f"Task {task_id} not found"}
 
+    def _check_control() -> None:
+        db.refresh(task)
+        if task.status == TaskStatus.CANCELLED.value:
+            raise TaskCancelled()
+        while task.status == TaskStatus.PAUSED.value:
+            time.sleep(3)
+            db.refresh(task)
+            if task.status == TaskStatus.CANCELLED.value:
+                raise TaskCancelled()
+
+    def _control_callback() -> None:
+        _check_control()
+
+    # ---- handle pause/cancel that happened while still queued -------------
+    try:
+        _check_control()
+    except TaskCancelled:
+        task.status = TaskStatus.CANCELLED.value
+        task.finished_at = datetime.utcnow()
+        db.commit()
+        return {"status": TaskStatus.CANCELLED.value}
+
     # ---- mark as parsing --------------------------------------------------
     task.status = TaskStatus.PARSING.value
     task.started_at = datetime.utcnow()
@@ -59,6 +83,28 @@ def _execute(db, task_id: str) -> dict:
         return {"status": TaskStatus.FAILED.value}
 
     # ---- build config & run pipeline --------------------------------------
+    def _update_progress(
+        status: str,
+        progress: float,
+        *,
+        processed_chars: int | None = None,
+        total_chars: int | None = None,
+        processed_paragraphs: int | None = None,
+        total_paragraphs: int | None = None,
+    ) -> None:
+        _check_control()
+        task.status = status
+        task.progress = progress
+        if processed_chars is not None:
+            task.processed_chars = processed_chars
+        if total_chars is not None:
+            task.total_chars = total_chars
+        if processed_paragraphs is not None:
+            task.processed_paragraphs = processed_paragraphs
+        if total_paragraphs is not None:
+            task.total_paragraphs = total_paragraphs
+        db.commit()
+
     try:
         config = ReviewConfig(
             review_mode=task.review_mode,
@@ -74,7 +120,14 @@ def _execute(db, task_id: str) -> dict:
             file_path=doc.file_path,
             original_filename=doc.original_filename,
             config=config,
+            progress_callback=_update_progress,
+            control_callback=_control_callback,
         )
+    except TaskCancelled:
+        task.status = TaskStatus.CANCELLED.value
+        task.finished_at = datetime.utcnow()
+        db.commit()
+        return {"status": TaskStatus.CANCELLED.value}
     except Exception as exc:
         _fail(db, task, str(exc))
         return {"status": TaskStatus.FAILED.value}
@@ -104,6 +157,7 @@ def _execute(db, task_id: str) -> dict:
         task.skipped_paragraphs = stats.get("skipped_paragraphs", 0)
         task.failed_paragraphs = 0
         task.status = TaskStatus.COMPLETED.value
+        task.progress = 1.0
         task.finished_at = datetime.utcnow()
 
         db.commit()

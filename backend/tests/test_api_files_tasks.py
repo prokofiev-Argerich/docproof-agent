@@ -191,6 +191,47 @@ def test_get_task_status_success(client):
     assert body["progress"] == 0.0
 
 
+def test_get_task_status_uses_task_progress(client, db_session):
+    from app.db.models import ReviewTask
+    from app.core.enums import TaskStatus
+
+    doc_id = _upload_doc(client)
+    create_resp = client.post("/api/tasks", json={"document_id": doc_id})
+    task_id = create_resp.json()["task_id"]
+
+    task = db_session.query(ReviewTask).filter(ReviewTask.id == task_id).first()
+    task.progress = 0.75
+    task.status = TaskStatus.REVIEWING_LANGUAGE.value
+    db_session.commit()
+
+    resp = client.get(f"/api/tasks/{task_id}")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["progress"] == 0.75
+    assert body["status"] == "reviewing_language"
+
+
+def test_get_task_status_fallback_to_paragraph_ratio(client, db_session):
+    from app.db.models import ReviewTask
+    from app.core.enums import TaskStatus
+
+    doc_id = _upload_doc(client)
+    create_resp = client.post("/api/tasks", json={"document_id": doc_id})
+    task_id = create_resp.json()["task_id"]
+
+    task = db_session.query(ReviewTask).filter(ReviewTask.id == task_id).first()
+    task.progress = 0.0
+    task.status = TaskStatus.REVIEWING_LANGUAGE.value
+    task.total_paragraphs = 10
+    task.processed_paragraphs = 5
+    db_session.commit()
+
+    resp = client.get(f"/api/tasks/{task_id}")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["progress"] == 0.5
+
+
 # ---- Task Downloads ----
 
 def _create_task(client) -> str:
@@ -338,3 +379,189 @@ def test_download_file_outside_storage(client, db_session, tmp_path):
 
     resp = client.get("/api/files/download/file-outside")
     assert resp.status_code == 404
+
+
+# ---- Task Cancel / Pause / Resume ----
+
+def _set_task_status(db_session, task_id: str, status: str) -> None:
+    from app.db.models import ReviewTask
+    task = db_session.query(ReviewTask).filter(ReviewTask.id == task_id).first()
+    task.status = status
+    db_session.commit()
+
+
+def test_cancel_queued_task_succeeds(client):
+    task_id = _create_task(client)
+    resp = client.post(f"/api/tasks/{task_id}/cancel")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["task_id"] == task_id
+    assert body["status"] == "cancelled"
+
+
+def test_cancel_running_task_succeeds(client, db_session):
+    from app.core.enums import TaskStatus
+    task_id = _create_task(client)
+    _set_task_status(db_session, task_id, TaskStatus.REVIEWING_LANGUAGE.value)
+    resp = client.post(f"/api/tasks/{task_id}/cancel")
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "cancelled"
+
+
+def test_cancel_paused_task_succeeds(client, db_session):
+    from app.core.enums import TaskStatus
+    task_id = _create_task(client)
+    _set_task_status(db_session, task_id, TaskStatus.PAUSED.value)
+    resp = client.post(f"/api/tasks/{task_id}/cancel")
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "cancelled"
+
+
+def test_cancel_completed_task_returns_400(client, db_session):
+    from app.core.enums import TaskStatus
+    task_id = _create_task(client)
+    _set_task_status(db_session, task_id, TaskStatus.COMPLETED.value)
+    resp = client.post(f"/api/tasks/{task_id}/cancel")
+    assert resp.status_code == 400
+
+
+def test_cancel_failed_task_returns_400(client, db_session):
+    from app.core.enums import TaskStatus
+    task_id = _create_task(client)
+    _set_task_status(db_session, task_id, TaskStatus.FAILED.value)
+    resp = client.post(f"/api/tasks/{task_id}/cancel")
+    assert resp.status_code == 400
+
+
+def test_cancel_already_cancelled_returns_400(client, db_session):
+    from app.core.enums import TaskStatus
+    task_id = _create_task(client)
+    _set_task_status(db_session, task_id, TaskStatus.CANCELLED.value)
+    resp = client.post(f"/api/tasks/{task_id}/cancel")
+    assert resp.status_code == 400
+
+
+def test_cancel_unknown_task_returns_404(client):
+    resp = client.post("/api/tasks/nonexistent-id/cancel")
+    assert resp.status_code == 404
+
+
+def test_cancel_sets_finished_at(client, db_session):
+    from app.db.models import ReviewTask
+    task_id = _create_task(client)
+    resp = client.post(f"/api/tasks/{task_id}/cancel")
+    assert resp.status_code == 200
+    db_session.expire_all()
+    task = db_session.query(ReviewTask).filter(ReviewTask.id == task_id).first()
+    assert task.finished_at is not None
+
+
+def test_pause_queued_task_succeeds(client, db_session):
+    from app.db.models import ReviewTask
+    task_id = _create_task(client)
+    resp = client.post(f"/api/tasks/{task_id}/pause")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "paused"
+    db_session.expire_all()
+    task = db_session.query(ReviewTask).filter(ReviewTask.id == task_id).first()
+    assert task.previous_status == "queued"
+
+
+def test_pause_running_task_succeeds(client, db_session):
+    from app.core.enums import TaskStatus
+    from app.db.models import ReviewTask
+    task_id = _create_task(client)
+    _set_task_status(db_session, task_id, TaskStatus.REVIEWING_LANGUAGE.value)
+    resp = client.post(f"/api/tasks/{task_id}/pause")
+    assert resp.status_code == 200
+    db_session.expire_all()
+    task = db_session.query(ReviewTask).filter(ReviewTask.id == task_id).first()
+    assert task.status == "paused"
+    assert task.previous_status == "reviewing_language"
+
+
+def test_pause_already_paused_returns_400(client, db_session):
+    from app.core.enums import TaskStatus
+    task_id = _create_task(client)
+    _set_task_status(db_session, task_id, TaskStatus.PAUSED.value)
+    resp = client.post(f"/api/tasks/{task_id}/pause")
+    assert resp.status_code == 400
+
+
+def test_pause_completed_task_returns_400(client, db_session):
+    from app.core.enums import TaskStatus
+    task_id = _create_task(client)
+    _set_task_status(db_session, task_id, TaskStatus.COMPLETED.value)
+    resp = client.post(f"/api/tasks/{task_id}/pause")
+    assert resp.status_code == 400
+
+
+def test_pause_generating_outputs_returns_400(client, db_session):
+    from app.core.enums import TaskStatus
+    task_id = _create_task(client)
+    _set_task_status(db_session, task_id, TaskStatus.GENERATING_OUTPUTS.value)
+    resp = client.post(f"/api/tasks/{task_id}/pause")
+    assert resp.status_code == 400
+
+
+def test_pause_unknown_task_returns_404(client):
+    resp = client.post("/api/tasks/nonexistent-id/pause")
+    assert resp.status_code == 404
+
+
+def test_resume_paused_task_succeeds_and_clears_previous_status(client, db_session):
+    from app.core.enums import TaskStatus
+    from app.db.models import ReviewTask
+
+    task_id = _create_task(client)
+    # Simulate: was REVIEWING_LANGUAGE, then paused
+    _set_task_status(db_session, task_id, TaskStatus.REVIEWING_LANGUAGE.value)
+    pause_resp = client.post(f"/api/tasks/{task_id}/pause")
+    assert pause_resp.status_code == 200
+
+    resume_resp = client.post(f"/api/tasks/{task_id}/resume")
+    assert resume_resp.status_code == 200
+    body = resume_resp.json()
+    assert body["status"] == "reviewing_language"
+
+    db_session.expire_all()
+    task = db_session.query(ReviewTask).filter(ReviewTask.id == task_id).first()
+    assert task.status == "reviewing_language"
+    assert task.previous_status is None
+
+
+def test_resume_non_paused_returns_400(client, db_session):
+    from app.core.enums import TaskStatus
+    task_id = _create_task(client)
+    _set_task_status(db_session, task_id, TaskStatus.REVIEWING_LANGUAGE.value)
+    resp = client.post(f"/api/tasks/{task_id}/resume")
+    assert resp.status_code == 400
+
+
+def test_resume_completed_returns_400(client, db_session):
+    from app.core.enums import TaskStatus
+    task_id = _create_task(client)
+    _set_task_status(db_session, task_id, TaskStatus.COMPLETED.value)
+    resp = client.post(f"/api/tasks/{task_id}/resume")
+    assert resp.status_code == 400
+
+
+def test_resume_unknown_task_returns_404(client):
+    resp = client.post("/api/tasks/nonexistent-id/resume")
+    assert resp.status_code == 404
+
+
+def test_resume_paused_with_no_previous_status_falls_back(client, db_session):
+    """If previous_status was somehow None, resume falls back to reviewing_language."""
+    from app.core.enums import TaskStatus
+    from app.db.models import ReviewTask
+    task_id = _create_task(client)
+    task = db_session.query(ReviewTask).filter(ReviewTask.id == task_id).first()
+    task.status = TaskStatus.PAUSED.value
+    task.previous_status = None
+    db_session.commit()
+
+    resp = client.post(f"/api/tasks/{task_id}/resume")
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "reviewing_language"

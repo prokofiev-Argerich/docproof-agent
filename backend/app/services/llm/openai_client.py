@@ -61,6 +61,8 @@ class OpenAICompatibleClient(LLMClient):
 
     def _call_llm(self, prompt: str) -> str:
         """Call chat.completions.create, with response_format fallback."""
+        logger.info("Calling real LLM API: model=%s, base_url=%s", self.model, self.client.base_url)
+
         messages = [
             {"role": "system", "content": _SYSTEM_PROMPT},
             {"role": "user", "content": prompt},
@@ -72,7 +74,6 @@ class OpenAICompatibleClient(LLMClient):
                 model=self.model,
                 messages=messages,
                 response_format={"type": "json_object"},
-                temperature=0.3,
             )
             content = response.choices[0].message.content
             if content is None:
@@ -87,7 +88,6 @@ class OpenAICompatibleClient(LLMClient):
             response = self.client.chat.completions.create(
                 model=self.model,
                 messages=messages,
-                temperature=0.3,
             )
             content = response.choices[0].message.content
             if content is None:

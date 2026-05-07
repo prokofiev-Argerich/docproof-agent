@@ -47,6 +47,7 @@ export const TASK_STATUS_LABELS: Record<string, string> = {
   failed: "失败",
   cancelled: "已取消",
   partial_completed: "部分完成",
+  paused: "已暂停",
 };
 
 export const FILE_TYPE_LABELS: Record<string, string> = {

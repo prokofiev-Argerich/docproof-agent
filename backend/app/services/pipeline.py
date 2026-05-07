@@ -1,8 +1,9 @@
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 from app.core.config import settings
-from app.core.enums import ParagraphType, ReviewMode
+from app.core.enums import ParagraphType, ReviewMode, TaskStatus
 from app.schemas.document import ParsedParagraph
 from app.schemas.format import FormatIssue
 from app.schemas.logic import (
@@ -38,6 +39,8 @@ def run_review_pipeline(
     file_path: str,
     original_filename: str,
     config: ReviewConfig,
+    progress_callback: Callable[..., None] | None = None,
+    control_callback: Callable[[], None] | None = None,
 ) -> ReviewPipelineResult:
     if config.review_mode == ReviewMode.STRICT_REVIEWER:
         raise NotImplementedError(
@@ -53,17 +56,55 @@ def run_review_pipeline(
     paragraphs = classify_paragraphs(paragraphs)
     paragraphs = decide_should_process(paragraphs)
 
+    if control_callback:
+        control_callback()
+
+    if progress_callback:
+        progress_callback(
+            status=TaskStatus.CHECKING_FORMAT.value,
+            progress=0.05,
+        )
+
     format_issues: list[FormatIssue] = []
     language_results: list[LanguageReviewResult] = []
 
     if config.review_mode in (ReviewMode.FORMAT_ONLY, ReviewMode.COMBINED):
         format_issues = run_format_checks(paragraphs)
 
+    if control_callback:
+        control_callback()
+
+    if progress_callback:
+        progress_callback(
+            status=TaskStatus.REVIEWING_LANGUAGE.value,
+            progress=0.10,
+        )
+
     if config.review_mode in (ReviewMode.LANGUAGE_ONLY, ReviewMode.COMBINED):
+        def _lang_cb(
+            processed_chars: int,
+            total_chars: int,
+            processed_paragraphs: int,
+            total_paragraphs: int,
+        ) -> None:
+            if progress_callback:
+                inner = processed_chars / total_chars if total_chars > 0 else 0.0
+                progress = 0.10 + 0.80 * inner
+                progress_callback(
+                    status=TaskStatus.REVIEWING_LANGUAGE.value,
+                    progress=progress,
+                    processed_chars=processed_chars,
+                    total_chars=total_chars,
+                    processed_paragraphs=processed_paragraphs,
+                    total_paragraphs=total_paragraphs,
+                )
+
         language_results = run_language_review(
             paragraphs,
             review_strength=config.review_strength,
             glossary=config.glossary,
+            progress_callback=_lang_cb,
+            control_callback=control_callback,
         )
 
     logic_context: DocumentLogicContext | None = None
@@ -106,6 +147,15 @@ def run_review_pipeline(
         )
         stats["high_risk_count"] = risk_calibration_result.high_risk_count
         stats["critical_risk_count"] = risk_calibration_result.critical_risk_count
+
+    if control_callback:
+        control_callback()
+
+    if progress_callback:
+        progress_callback(
+            status=TaskStatus.GENERATING_OUTPUTS.value,
+            progress=0.95,
+        )
 
     docx_path = generate_review_docx(
         original_file_path=file_path,

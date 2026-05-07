@@ -44,6 +44,7 @@ class TaskStatus(str, Enum):
     FAILED = "failed"
     CANCELLED = "cancelled"
     PARTIAL_COMPLETED = "partial_completed"
+    PAUSED = "paused"
 
 
 class RiskLevel(str, Enum):

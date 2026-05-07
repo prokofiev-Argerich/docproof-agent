@@ -239,3 +239,54 @@ class TestPipelineOutputPaths:
         assert "test_paper_AI_review.docx" in basenames
         assert "test_paper_AI_review_table.xlsx" in basenames
         assert "test_paper_AI_report.html" in basenames
+
+
+class TestPipelineControlCallback:
+    def test_no_control_callback_works_unchanged(self, sample_docx, task_id):
+        """Calling pipeline without control_callback behaves identically to before."""
+        config = ReviewConfig(review_mode=ReviewMode.LANGUAGE_ONLY)
+        result = run_review_pipeline(
+            task_id,
+            sample_docx,
+            "test_paper.docx",
+            config,
+        )
+        assert isinstance(result, ReviewPipelineResult)
+        assert len(result.stats["output_files"]) == 3
+
+    def test_control_callback_called_at_stage_boundaries(self, sample_docx, task_id):
+        """control_callback should fire at multiple stage boundaries."""
+        from unittest.mock import MagicMock
+
+        cb = MagicMock()
+        config = ReviewConfig(review_mode=ReviewMode.LANGUAGE_ONLY)
+        run_review_pipeline(
+            task_id,
+            sample_docx,
+            "test_paper.docx",
+            config,
+            control_callback=cb,
+        )
+        # At least: after parse/classify, after format check, before output gen
+        assert cb.call_count >= 3
+
+    def test_control_callback_can_cancel_pipeline(self, sample_docx, task_id):
+        """If control_callback raises TaskCancelled, the pipeline aborts."""
+        from app.core.exceptions import TaskCancelled
+
+        call_count = {"n": 0}
+
+        def cb():
+            call_count["n"] += 1
+            if call_count["n"] >= 1:
+                raise TaskCancelled()
+
+        config = ReviewConfig(review_mode=ReviewMode.LANGUAGE_ONLY)
+        with pytest.raises(TaskCancelled):
+            run_review_pipeline(
+                task_id,
+                sample_docx,
+                "test_paper.docx",
+                config,
+                control_callback=cb,
+            )

@@ -68,6 +68,33 @@ export async function getDownloads(
   return handleResponse<DownloadsResponse>(response);
 }
 
+export async function cancelTask(
+  taskId: string
+): Promise<TaskStatusResponse> {
+  const response = await fetch(`${API_BASE}/tasks/${taskId}/cancel`, {
+    method: "POST",
+  });
+  return handleResponse<TaskStatusResponse>(response);
+}
+
+export async function pauseTask(
+  taskId: string
+): Promise<TaskStatusResponse> {
+  const response = await fetch(`${API_BASE}/tasks/${taskId}/pause`, {
+    method: "POST",
+  });
+  return handleResponse<TaskStatusResponse>(response);
+}
+
+export async function resumeTask(
+  taskId: string
+): Promise<TaskStatusResponse> {
+  const response = await fetch(`${API_BASE}/tasks/${taskId}/resume`, {
+    method: "POST",
+  });
+  return handleResponse<TaskStatusResponse>(response);
+}
+
 export function getDownloadUrl(downloadUrl: string): string {
   return `${API_ORIGIN}${downloadUrl}`;
 }

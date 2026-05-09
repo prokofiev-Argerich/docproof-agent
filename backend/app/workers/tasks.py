@@ -250,6 +250,9 @@ def _persist_review_results(db, task_id, language_results, uid_map):
             reasons=lr.reasons,
             risk_level=lr.risk_level.value,
             error_message=lr.error_message,
+            prompt_tokens=lr._usage_metadata.get("prompt_tokens") if lr._usage_metadata else None,
+            completion_tokens=lr._usage_metadata.get("completion_tokens") if lr._usage_metadata else None,
+            llm_model=lr._usage_metadata.get("model") if lr._usage_metadata else None,
         )
         db.add(record)
 

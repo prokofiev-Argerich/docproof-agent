@@ -1,6 +1,8 @@
 import json
 import logging
 import re
+import time
+from dataclasses import dataclass
 
 from app.core.enums import LanguageIssueType, RiskLevel
 from app.schemas.review import (
@@ -17,8 +19,19 @@ logger = logging.getLogger(__name__)
 
 _SYSTEM_PROMPT = "你是一位学术论文语言审校专家。请严格按照用户要求输出 JSON，不得添加 markdown 代码块标记或其他额外说明。"
 
-# regex to extract JSON from markdown code block
 _JSON_CODE_BLOCK_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
+_TRAILING_COMMA_RE = re.compile(r",\s*([}\]])")
+
+
+@dataclass
+class LLMCallResult:
+    content: str
+    model: str = ""
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    duration_ms: int = 0
+    retry_count: int = 0
 
 
 class OpenAICompatibleClient(LLMClient):
@@ -29,6 +42,8 @@ class OpenAICompatibleClient(LLMClient):
         model: str,
         timeout: int,
         max_retries: int,
+        rpm: int = 30,
+        parse_retry_enabled: bool = True,
     ):
         from openai import OpenAI
 
@@ -39,66 +54,178 @@ class OpenAICompatibleClient(LLMClient):
             max_retries=max_retries,
         )
         self.model = model
+        self._rpm = rpm
+        self._parse_retry_enabled = parse_retry_enabled
+        self._req_times: list[float] = []
+        self._supports_response_format = True
+
+    # ------------------------------------------------------------------
+    # Rate limiter
+    # ------------------------------------------------------------------
+
+    def _rate_limit(self) -> None:
+        """Per-process sliding-window RPM throttle.
+
+        WARNING: This uses time.monotonic() and only limits requests
+        within the current worker process.  It does NOT coordinate across
+        multiple Celery workers or machines.  For Beta, keep Celery
+        concurrency low (``--concurrency=1`` or ``2``).  For production,
+        replace with a Redis-based distributed rate limiter (Phase 11B).
+        """
+        now = time.monotonic()
+        window = 60.0
+        self._req_times = [t for t in self._req_times if now - t < window]
+        if len(self._req_times) >= self._rpm:
+            wait = self._req_times[0] + window - now + 0.05
+            if wait > 0:
+                time.sleep(wait)
+            return self._rate_limit()
+        self._req_times.append(now)
+
+    # ------------------------------------------------------------------
+    # Public entry point
+    # ------------------------------------------------------------------
 
     def review_language(self, input_data: LanguageReviewInput) -> LanguageReviewResult:
         prompt = build_language_review_prompt(input_data)
 
+        # first attempt
+        call_result = self._call_llm(prompt)
         try:
-            raw_text = self._call_llm(prompt)
-            parsed = self._extract_json(raw_text)
+            parsed = self._extract_json(call_result.content)
+        except ValueError:
+            if self._parse_retry_enabled:
+                logger.debug("JSON parse failed, retrying once")
+                call_result = self._call_llm(prompt)
+                call_result.retry_count += 1
+                try:
+                    parsed = self._extract_json(call_result.content)
+                except ValueError:
+                    return self._error_result(
+                        input_data, call_result,
+                        "LLM JSON parse failed after retry",
+                    )
+            else:
+                return self._error_result(
+                    input_data, call_result,
+                    "LLM JSON parse failed",
+                )
+
+        try:
             result = self._parse_result(parsed, input_data)
-            result = validate_language_review_result(result, input_data)
-            return result
         except Exception as exc:
-            logger.warning("OpenAI-compatible LLM review failed: %s", exc)
-            return LanguageReviewResult(
-                paragraph_uid=input_data.paragraph_uid,
-                status="error",
-                original_text=input_data.current_text,
-                risk_level=RiskLevel.LOW,
-                error_message=f"LLM API error: {exc}",
+            return self._error_result(
+                input_data, call_result,
+                f"LLM result parsing failed: {exc}",
             )
 
-    def _call_llm(self, prompt: str) -> str:
-        """Call chat.completions.create, with response_format fallback."""
-        logger.info("Calling real LLM API: model=%s, base_url=%s", self.model, self.client.base_url)
+        result = validate_language_review_result(result, input_data)
+
+        # attach usage metadata (internal – excluded from serialization)
+        result._usage_metadata = {
+            "model": call_result.model,
+            "prompt_tokens": call_result.prompt_tokens,
+            "completion_tokens": call_result.completion_tokens,
+            "total_tokens": call_result.total_tokens,
+            "duration_ms": call_result.duration_ms,
+            "retry_count": call_result.retry_count,
+        }
+
+        return result
+
+    # ------------------------------------------------------------------
+    # Internal helpers
+    # ------------------------------------------------------------------
+
+    def _call_llm(self, prompt: str) -> LLMCallResult:
+        """Call chat.completions.create and return an LLMCallResult.
+
+        HTTP-layer retry is handled by the OpenAI SDK (``max_retries``).
+        This method makes exactly *one* logical call (1-3 HTTP attempts
+        depending on SDK retry behaviour) and captures token usage.
+        """
+        self._rate_limit()
+
+        logger.info(
+            "Calling real LLM API: model=%s, base_url=%s",
+            self.model, self.client.base_url,
+        )
 
         messages = [
             {"role": "system", "content": _SYSTEM_PROMPT},
             {"role": "user", "content": prompt},
         ]
 
-        # first attempt: with response_format
+        t0 = time.monotonic()
+
+        # first attempt: with response_format if supported
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=messages,
-                response_format={"type": "json_object"},
-            )
-            content = response.choices[0].message.content
-            if content is None:
-                raise ValueError("LLM response content is None")
-            return content
+            if self._supports_response_format:
+                response = self.client.chat.completions.create(
+                    model=self.model,
+                    messages=messages,
+                    response_format={"type": "json_object"},
+                )
+            else:
+                response = self.client.chat.completions.create(
+                    model=self.model,
+                    messages=messages,
+                )
         except Exception as first_exc:
-            # fallback: without response_format
-            logger.debug(
-                "response_format not supported or failed (%s), retrying without it",
-                first_exc,
-            )
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=messages,
-            )
-            content = response.choices[0].message.content
-            if content is None:
-                raise ValueError("LLM response content is None")
-            return content
+            from openai import BadRequestError
+
+            if isinstance(first_exc, BadRequestError):
+                msg = str(first_exc).lower()
+                if "response_format" in msg or "json_object" in msg:
+                    logger.debug(
+                        "response_format not supported (%s), "
+                        "disabling for this client",
+                        first_exc,
+                    )
+                    self._supports_response_format = False
+                    response = self.client.chat.completions.create(
+                        model=self.model,
+                        messages=messages,
+                    )
+                else:
+                    raise
+            else:
+                raise
+
+        duration_ms = int((time.monotonic() - t0) * 1000)
+
+        content = response.choices[0].message.content
+        if content is None:
+            raise ValueError("LLM response content is None")
+
+        usage = response.usage
+        return LLMCallResult(
+            content=content,
+            model=self.model,
+            prompt_tokens=usage.prompt_tokens if usage else 0,
+            completion_tokens=usage.completion_tokens if usage else 0,
+            total_tokens=usage.total_tokens if usage else 0,
+            duration_ms=duration_ms,
+        )
+
+    # ------------------------------------------------------------------
+    # JSON extraction – safe parse chain
+    # ------------------------------------------------------------------
 
     def _extract_json(self, raw_text: str) -> dict:
-        """Extract JSON dict from raw text, supporting markdown code blocks."""
+        """Extract a JSON dict from *raw_text* using only safe transforms.
+
+        L1 – direct json.loads
+        L2 – strip markdown code fence then json.loads
+        L3 – extract first ``{`` to last ``}``, strip trailing commas,
+             then json.loads
+
+        Raises ValueError if all levels fail.
+        Never fabricates missing fields or truncated content.
+        """
         raw_text = raw_text.strip()
 
-        # try direct parse first
+        # L1 – direct parse
         try:
             parsed = json.loads(raw_text)
             if isinstance(parsed, dict):
@@ -107,7 +234,7 @@ class OpenAICompatibleClient(LLMClient):
         except json.JSONDecodeError:
             pass
 
-        # try extract from markdown code block
+        # L2 – markdown code fence
         match = _JSON_CODE_BLOCK_RE.search(raw_text)
         if match:
             inner = match.group(1).strip()
@@ -116,18 +243,48 @@ class OpenAICompatibleClient(LLMClient):
                 if isinstance(parsed, dict):
                     return parsed
                 raise ValueError(f"JSON root is {type(parsed).__name__}, expected dict")
+            except json.JSONDecodeError:
+                pass
+
+        # L3 – brace extraction + trailing comma removal
+        start = raw_text.find("{")
+        end = raw_text.rfind("}")
+        if start != -1 and end != -1 and end > start:
+            body = raw_text[start:end + 1]
+            body = _TRAILING_COMMA_RE.sub(r"\1", body)
+            try:
+                parsed = json.loads(body)
+                if isinstance(parsed, dict):
+                    return parsed
+                raise ValueError(
+                    f"JSON root is {type(parsed).__name__}, expected dict"
+                )
             except json.JSONDecodeError as exc:
-                raise ValueError(f"Failed to parse JSON from code block: {exc}")
+                raise ValueError(
+                    f"JSON parse failed after all safe extraction attempts: {exc}"
+                )
 
-        raise ValueError("Response is not valid JSON")
+        raise ValueError("JSON parse failed: no JSON object found in response")
 
-    def _parse_result(self, parsed: dict, input_data: LanguageReviewInput) -> LanguageReviewResult:
-        """Defensively parse dict into LanguageReviewResult."""
-        # first attempt: strict Pydantic validation
+    # ------------------------------------------------------------------
+    # Result parsing
+    # ------------------------------------------------------------------
+
+    def _parse_result(
+        self, parsed: dict, input_data: LanguageReviewInput
+    ) -> LanguageReviewResult:
+        """Parse *parsed* dict into LanguageReviewResult.
+
+        Tries strict Pydantic validation first, then falls back to
+        defensive field-by-field parsing.
+        """
+        # strict validation
         try:
             return LanguageReviewResult.model_validate(parsed)
         except Exception:
-            logger.debug("Strict LanguageReviewResult validation failed, using defensive parsing")
+            logger.debug(
+                "Strict LanguageReviewResult validation failed, using defensive parsing"
+            )
 
         # defensive parsing
         uid = parsed.get("paragraph_uid") or input_data.paragraph_uid
@@ -144,7 +301,7 @@ class OpenAICompatibleClient(LLMClient):
         except ValueError:
             risk_level = RiskLevel.LOW
 
-        # parse language_issues defensively
+        # language_issues
         language_issues: list[LanguageIssue] = []
         raw_issues = parsed.get("language_issues", [])
         if isinstance(raw_issues, list):
@@ -155,7 +312,10 @@ class OpenAICompatibleClient(LLMClient):
                     issue_type_str = item.get("issue_type", "colloquial_expression")
                     issue_type = LanguageIssueType(issue_type_str)
                 except ValueError:
-                    logger.debug("Skipping language_issue with invalid issue_type: %s", item.get("issue_type"))
+                    logger.debug(
+                        "Skipping language_issue with invalid issue_type: %s",
+                        item.get("issue_type"),
+                    )
                     continue
 
                 severity_str = item.get("severity", "medium")
@@ -174,7 +334,7 @@ class OpenAICompatibleClient(LLMClient):
                     )
                 )
 
-        # parse suggestions / reasons
+        # suggestions / reasons
         suggestions: list[str] = []
         raw_suggestions = parsed.get("suggestions", [])
         if isinstance(raw_suggestions, list):
@@ -185,7 +345,7 @@ class OpenAICompatibleClient(LLMClient):
         if isinstance(raw_reasons, list):
             reasons = [str(r) for r in raw_reasons if r is not None]
 
-        # parse style_score
+        # style_score
         style_score = None
         raw_score = parsed.get("style_score")
         if isinstance(raw_score, dict):
@@ -207,4 +367,27 @@ class OpenAICompatibleClient(LLMClient):
             reasons=reasons,
             style_score=style_score,
             risk_level=risk_level,
+        )
+
+    # ------------------------------------------------------------------
+    # Error result – never fabricates review content
+    # ------------------------------------------------------------------
+
+    def _error_result(
+        self,
+        input_data: LanguageReviewInput,
+        _call_result: LLMCallResult | None,
+        message: str,
+    ) -> LanguageReviewResult:
+        return LanguageReviewResult(
+            paragraph_uid=input_data.paragraph_uid,
+            status="error",
+            need_revision=False,
+            original_text=input_data.current_text,
+            revised_text=None,
+            language_issues=[],
+            suggestions=[],
+            reasons=[],
+            risk_level=RiskLevel.LOW,
+            error_message=message,
         )

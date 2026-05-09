@@ -24,6 +24,8 @@ def get_llm_client() -> LLMClient:
             model=settings.LLM_MODEL,
             timeout=settings.LLM_TIMEOUT_SECONDS,
             max_retries=settings.LLM_MAX_RETRIES,
+            rpm=settings.LLM_RATE_LIMIT_RPM,
+            parse_retry_enabled=settings.LLM_PARSE_RETRY_ENABLED,
         )
 
     raise ValueError(f"Unknown LLM provider: {settings.LLM_PROVIDER!r}")

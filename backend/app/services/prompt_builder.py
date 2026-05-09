@@ -65,6 +65,10 @@ def build_language_review_prompt(input_data: LanguageReviewInput) -> str:
         '  "style_score": {"academic_tone": 1-5, "conciseness": 1-5, "clarity": 1-5, "logical_coherence": 1-5},',
         '  "risk_level": "low"/"medium"/"high"/"critical"',
         "}",
+        "",
+        "**强制要求**：",
+        "1. 只输出合法 JSON 对象，不要包裹在 ```json 代码块中。",
+        "2. 不要输出任何解释性文字。你的整个回答必须仅包含一个 JSON 对象。",
     ])
 
     return "\n".join(sections)

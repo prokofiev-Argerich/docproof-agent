@@ -22,8 +22,17 @@ class Settings(BaseSettings):
     LLM_API_KEY: str | None = None
     LLM_BASE_URL: str | None = None
     LLM_MODEL: str = "gpt-4o-mini"
-    LLM_TIMEOUT_SECONDS: int = 60
+    LLM_TIMEOUT_SECONDS: int = 180
     LLM_MAX_RETRIES: int = 2
+    LLM_RATE_LIMIT_RPM: int = 30
+    LLM_PARSE_RETRY_ENABLED: bool = True
+
+    # Logic layer LLM (structure summary only)
+    LOGIC_LLM_MOCK_MODE: bool = True
+    LOGIC_LLM_RATE_LIMIT_RPM: int = 10
+    LOGIC_LLM_MAX_CALLS_PER_TASK: int = 20
+    LOGIC_LLM_MAX_TOKENS: int = 256
+    LOGIC_LLM_TIMEOUT_SECONDS: int = 60
 
 
 settings = Settings()

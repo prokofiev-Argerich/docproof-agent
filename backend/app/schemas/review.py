@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 from app.core.enums import LanguageIssueType, ParagraphType, ReviewStrength, RiskLevel
 
@@ -48,3 +48,5 @@ class LanguageReviewResult(BaseModel):
     risk_level: RiskLevel = RiskLevel.LOW
 
     error_message: str | None = None
+
+    _usage_metadata: dict | None = PrivateAttr(default=None)

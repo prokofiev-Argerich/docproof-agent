@@ -1,6 +1,7 @@
 from collections.abc import Callable
 
 from app.core.enums import ParagraphType, ReviewStrength, RiskLevel
+from app.core.exceptions import TaskCancelled
 from app.schemas.document import ParsedParagraph
 from app.schemas.review import LanguageReviewInput, LanguageReviewResult
 from app.services.llm.base import LLMClient
@@ -66,6 +67,8 @@ def run_language_review(
         try:
             result = client.review_language(input_data)
             result = validate_language_review_result(result, input_data)
+        except TaskCancelled:
+            raise
         except Exception as e:
             result = LanguageReviewResult(
                 paragraph_uid=para.uid,

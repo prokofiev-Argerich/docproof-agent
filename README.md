@@ -14,7 +14,7 @@
 |------|------|
 | **文档解析** | `.docx` 结构解析，识别正文/标题/公式/图题/表题/参考文献/空段等 9 种段落类型 |
 | **公式保护** | 公式段自动检测（XML + 符号密度），默认跳过语言审校，不破坏原始格式 |
-| **格式检查** | 基于 `academic_cn` 模板检查字体、字号、缩进、行距等硬格式 |
+| **格式检查** | 基于 `academic_cn` 模板的格式检查 |
 | **语言审校** | Mock LLM（默认，零成本）/ OpenAI 兼容真实 LLM 二选一，逐段审校学术表达 |
 | **结构逻辑** | 大纲构建 → 章节摘要 → 全局逻辑审查 → 严格审稿人规则检查 → 风险校准 |
 | **任务控制** | Cooperative 暂停/恢复/取消，不杀进程，当前段落处理完成后生效 |
@@ -23,9 +23,9 @@
 ### 输出文件
 
 ```
-{safe_original_name}_AI_review.docx     # 原文 + 审校建议附录
-{safe_original_name}_AI_review_table.xlsx # 逐段对照表 + 逻辑审查 sheet
-{safe_original_name}_AI_report.html     # 统计 + 结构逻辑 + 风险校准摘要
+{safe_original_name}_AI_review.docx      # 原文 + 审校建议附录
+{safe_original_name}_AI_review_table.xlsx  # 逐段对照表 + 逻辑审查 sheet
+{safe_original_name}_AI_report.html      # 统计 + 结构逻辑 + 风险校准摘要
 ```
 
 ### 审校模式
@@ -55,7 +55,7 @@ PostgreSQL
 
 ### 核心设计
 
-- **CLI / API / Worker 共用同一套 `run_review_pipeline`**，不允许各写一套逻辑
+- **CLI / API / Worker 共用同一套 `run_review_pipeline`**
 - **语言审校层与结构逻辑层独立开关**：`LLM_MOCK_MODE` vs `LOGIC_LLM_MOCK_MODE`
 - **所有 LLM 失败自动 fallback**：mock → 真实 LLM → 错误记录，任务不中断
 - **段落级 checkpoint**：每处理一段都检查数据库状态，支持 cooperative pause/cancel
@@ -209,8 +209,8 @@ created → queued → parsing → classifying → checking_format
                  → reviewing_language → generating_outputs
                  → completed / failed / cancelled
 
-任意可暂停阶段 ──pause──► paused ──resume──► previous_status
-任意非终态 ──cancel──► cancelled
+任意可暂停阶段 --pause--> paused --resume--> previous_status
+任意非终态 --cancel--> cancelled
 ```
 
 - 暂停/取消为 cooperative 模式：worker 在当前段落处理完成后响应
@@ -225,8 +225,8 @@ created → queued → parsing → classifying → checking_format
 |----------|------|--------|
 | `LLM_MOCK_MODE` | 语言审校是否使用 mock | `true` |
 | `LOGIC_LLM_MOCK_MODE` | 结构逻辑层是否使用 mock | `true` |
-| `LLM_API_KEY` | OpenAI 兼容 API key | — |
-| `LLM_BASE_URL` | OpenAI 兼容 base_url | — |
+| `LLM_API_KEY` | OpenAI 兼容 API key | -- |
+| `LLM_BASE_URL` | OpenAI 兼容 base_url | -- |
 | `LLM_MODEL` | 模型名 | `gpt-4o-mini` |
 | `LLM_TIMEOUT_SECONDS` | 请求超时 | `180` |
 | `LLM_MAX_RETRIES` | SDK 重试次数 | `2` |
@@ -239,11 +239,11 @@ created → queued → parsing → classifying → checking_format
 
 ## 文档
 
-- [PRD.md](docs/PRD.md) — 产品需求
-- [ARCHITECTURE.md](docs/ARCHITECTURE.md) — 系统架构
-- [API.md](docs/API.md) — API 契约
-- [DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md) — 数据模型
-- [PIPELINE.md](docs/PIPELINE.md) — Pipeline 流程
+- [PRD.md](docs/PRD.md) -- 产品需求
+- [ARCHITECTURE.md](docs/ARCHITECTURE.md) -- 系统架构
+- [API.md](docs/API.md) -- API 契约
+- [DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md) -- 数据模型
+- [PIPELINE.md](docs/PIPELINE.md) -- Pipeline 流程
 
 ---
 
